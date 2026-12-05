@@ -12,6 +12,7 @@ def metrics_command(
     inputs: list[str],
     *,
     output: str | None = None,
+    scorer_comparison: bool = False,
     group_by: str | None = None,
     force: bool = False,
     verbose: bool = False,
@@ -25,6 +26,16 @@ def metrics_command(
         if len(inputs) > 1 and output is None:
             raise ValueError("Multiple input directories require --output for merged metrics.")
         output_dir = Path(output).expanduser() if output else Path(inputs[0]).expanduser() / "metrics"
+        if scorer_comparison:
+            if group_by or evaluation_status or not_evaluation_status or (selector and any(vars(selector).values())):
+                raise ValueError('Scorer comparison uses the complete workload; selectors and --group-by are unsupported.')
+            for value in inputs:
+                root = Path(value).resolve()
+                registry.for_run(root).prepare_responses(root)
+            from ctxbench.metrics.comparison import write_comparison
+            write_comparison(inputs, output_dir)
+            print(f"Scorer comparison written to {output_dir}")
+            return 0
         outcome = registry.for_inputs(inputs).write_metrics(
             inputs,
             options=MetricsOptions(

@@ -228,3 +228,69 @@ Acceptance on 2026-12-05: **481 expanded regressions, eight CLI/adaptive integra
 The published local native-v2 release has 56 files and derived `tree_digest` `f9903ad4049d5b8ef39fb7831fae96d6d8967095b72db301f4939768b10c895e`. Historical native-v1 retains 54 files and digest `8244e6829c24ae98057901188a49f8de1bc4e28ce8d340ef9f01795d92e35809`. These use `ctxbench.core.fingerprint.tree_digest`; per-file hashes are in each release's private build provenance. Dataset releases remain ignored by Git; the tracked builder and pinned checkout reproduce native-v2.
 
 Scorer registration, HF reconciliation, full-release profiling, raw/cache information equivalence and official process-metric parity remain pending. No provider-backed study, context cropping or new overflow/preflight semantics are included.
+
+## Native outcome scoring and optional comparison
+
+The deterministic `cloud-opsbench-scorer` is registered for `llmctxbench eval`.
+Historical statements above about pending scorer registration describe earlier milestones.
+The evaluator runs in a disposable Python process using the existing environment.
+`CLOUD_OPSBENCH_UPSTREAM` must point to revision
+`0a9faaa95371e5272c936908010bf257e455d776`, with `evaluation.py` and all tracked
+`evaluation_utils` Python modules present and matching Git. No installation is needed.
+The package oracle is checked against the original process label.
+
+`evals.jsonl` remains canonical. Its existing `details` object holds native CA, FA,
+JRA, scorer revision, parsing information and `derived` provenance. Only the first
+prediction receives credit. Native parsing accepts fenced JSON and normalizes case
+and whitespace during comparison. Unparsed delivered answers receive native zeros.
+Malformed prediction objects that crash native scoring produce an evaluation error
+with unavailable metrics. Missing or inconsistent infrastructure aborts evaluation.
+Use `eval --force` to retry an error already recorded by the existing resume logic.
+JRA is exposed through existing primary-quality fields. Evaluation time includes
+subprocess startup and validation and belongs to evaluation cost.
+
+Reproduce a complete mock-only validation from the repository root with an existing
+environment and materialized native-v2. Choose fresh output directories.
+
+```sh
+export PYTHONPATH=src
+export CLOUD_OPSBENCH_UPSTREAM=/path/to/Cloud-OpsBench
+export CLOUD_OPSBENCH_DATASET=datasets/cloud-opsbench/native-v2
+.venv/bin/python tools/cloud_opsbench/check_framework_pilot.py \
+  --dataset-root "$CLOUD_OPSBENCH_DATASET" --output /tmp/cloudops-scoring
+.venv/bin/llmctxbench eval /tmp/cloudops-scoring/inline/responses.jsonl
+.venv/bin/llmctxbench eval /tmp/cloudops-scoring/adaptive-inline/responses.jsonl
+.venv/bin/llmctxbench metrics /tmp/cloudops-scoring/inline \
+  --scorer-comparison --output /tmp/cloudops-scoring/comparison
+.venv/bin/llmctxbench export /tmp/cloudops-scoring/inline/evals.jsonl \
+  --scorer-comparison --output /tmp/cloudops-scoring/export-comparison
+.venv/bin/llmctxbench metrics /tmp/cloudops-scoring/adaptive-inline \
+  --scorer-comparison --output /tmp/cloudops-scoring/adaptive-comparison
+.venv/bin/python -m pytest -q tests/test_cloud_opsbench_evaluation.py \
+  tests/test_cloud_opsbench_cli.py tests/test_cloud_opsbench.py
+```
+
+The two optional CSVs are derived `scorer_requests.csv` and `scorer_comparison.csv`.
+Both commands use the same implementation. Optional export treats `--output` as a
+directory. The default export retains its existing file semantics. Comparison uses
+the complete workload and rejects selectors. `metrics --scorer-comparison` generates
+only the comparison tables, which can be placed in a separate directory.
+
+Request rows retain scheduled incidents without delivery. Aggregate rows are grouped
+by source run, configuration (benchmark) or complete policy configuration (adaptive),
+and system, with an additional `all` group. Separate source runs stay identifiable.
+Each native metric reports scored count, confirmed count, scored rate, scheduled rate
+and evaluation coverage among deliveries. Missing scores remain blank in request rows.
+Confirmed counts include only available scores. Review evaluation coverage before
+interpreting scheduled rates. Token and duration summaries expose known counts, sums
+and means so partial coverage remains visible. Request rows preserve provenance.
+Adaptive cost uses all recorded attempts through the existing metrics implementation.
+Benchmark costs sum recorded attempt results when available, with response fallback
+for historical artifacts. Benchmark duration sums attempt execution durations, while
+adaptive duration uses the ledger's request duration. Compare those latency scopes
+explicitly when interpreting static versus adaptive runs.
+
+The mock provider's textual responses usually score zero. These commands validate
+artifact flow. Native tests supply controlled correct and partially correct answers.
+Trajectory metrics, statistical confidence intervals and provider-backed studies are
+separate work. Lattes and RepoQA use their existing standard evaluation and reports.

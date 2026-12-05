@@ -91,3 +91,29 @@ Remaining milestones:
 - Audit raw/cache information differences and establish official trajectory-metric parity and trace completeness.
 - Compare static and adaptive policies on the same seeded workload, with offline acceptance first; provider-backed studies require explicit authorization.
 - Keep budgeted/cropped inline context in phase 2 under a versioned selection policy.
+
+## Approved outcome scoring and comparison extension
+
+The maintainer approved native CA/FA/JRA evaluation and opt-in shared `metrics` and
+`export` comparison outputs in the implementation session following commit 021dfe0.
+The scope includes the deterministic registry entry, dataset-owned metric descriptors,
+JRA primary-quality normalization and a shared derived comparison over scheduled
+benchmark trials or adaptive requests. Canonical artifacts and published datasets
+retain their contracts. The scorer imports the pinned official implementation in
+an isolated subprocess and checks oracle/process-label equality.
+
+See [native outcome scoring and optional comparison](../../../tools/cloud_opsbench/README.md#native-outcome-scoring-and-optional-comparison)
+for commands, denominator definitions, failure handling and latency interpretation.
+Native scoring and comparisons extend the earlier milestones whose scorer-registration
+items were pending. The full-release reconciliation and trajectory-scoring milestones
+remain outstanding.
+
+Offline validation for this extension: 496 regression tests passed with the upstream
+variable absent, 16 native CLI/MCP integrations passed with the explicit pinned
+checkout, 11 scorer/comparison tests passed and four smoke tests passed. No failures
+or skips occurred in these completed suites. Installed CLI validation evaluated two
+benchmark responses and four adaptive deliveries, preserved existing evaluations on
+resume and produced identical benchmark comparison CSVs through metrics and export.
+Native-v2 integrity verification passed. Targeted historical primary-quality and
+standard export mappings were compared directly against commit 021dfe0 and matched.
+These checks use mocks and controlled answers. They establish integration behavior.

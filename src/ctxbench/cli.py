@@ -369,9 +369,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_selector_args(export_parser, include_status=True)
     export_parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
+    export_parser.add_argument("--scorer-comparison", action="store_true")
     export_parser.set_defaults(
         func=lambda args: export_command(
             args.evals,
+            scorer_comparison=args.scorer_comparison,
             format=args.export_format,
             output=args.output,
             verbose=args.verbose,
@@ -419,9 +421,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Delete the target metrics directory tree and recreate it",
     )
     metrics_parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
+    metrics_parser.add_argument("--scorer-comparison", action="store_true")
     metrics_parser.set_defaults(
         func=lambda args: metrics_command(
             args.inputs,
+            scorer_comparison=args.scorer_comparison,
             output=args.output,
             group_by=args.group_by,
             force=args.force,

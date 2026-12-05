@@ -24,6 +24,10 @@ def normalize_primary(evaluation: dict[str, Any] | None, logger: PhaseLogger) ->
         score = sum(scores) / 2.0 if all(item is not None for item in scores) else None
         success = (c_rating == "meets" and k_rating == "meets") if c_rating is not None and k_rating is not None else None
         return "judge_meets", success, score
+    if method == 'cloud-opsbench-scorer':
+        metrics = (evaluation.get('details') or {}).get('metrics') or {}
+        score = _number(metrics.get('JRA')) if evaluation.get('status') == 'evaluated' else None
+        return 'JRA', score == 1 if score is not None else None, score
     if method == "repoqa-scorer":
         details = evaluation.get("details") if isinstance(evaluation.get("details"), dict) else {}
         outcome = details.get("outcome") if isinstance(details.get("outcome"), dict) else {}

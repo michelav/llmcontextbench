@@ -42,4 +42,18 @@ def get_default_registry() -> AdapterRegistry:
 def get_default_validators() -> dict[str, object]:
     """First-party deterministic validators; third parties need no discovery framework."""
     from ctxbench.adapters.repoqa.evaluation import evaluate_configured_response
-    return {"repoqa-scorer": evaluate_configured_response}
+    from ctxbench.adapters.cloud_opsbench.evaluation import evaluate_configured_response as cloudops
+    return {"repoqa-scorer": evaluate_configured_response, "cloud-opsbench-scorer": cloudops}
+
+
+def get_metric_descriptors():
+    """Named native metrics exposed by deterministic dataset adapters."""
+    from ctxbench.adapters.cloud_opsbench.evaluation import METRICS
+    return {'cloud-opsbench-scorer': METRICS}
+
+
+def get_comparison_dimensions(dataset, instance_id):
+    if dataset.get('id') == 'ctxbench/cloud-opsbench':
+        from ctxbench.adapters.cloud_opsbench.evaluation import comparison_dimensions
+        return comparison_dimensions(dataset, instance_id)
+    return {'system': 'unknown'}

@@ -103,7 +103,7 @@ def check(dataset_root: Path, output: Path, upstream_root: Path | None = None) -
             "adaptiveInline": {"status": dict(adaptive_run.status().counts), "requests": len(records),
                                "reexecutionUnchanged": True},
             "toolChecks": {"status": "not_run", "reason": "Supply a pinned upstream checkout"},
-            "remoteProtocol": "not_tested", "scorer": "not_registered",
+            "remoteProtocol": "not_tested", "scorer": "not_exercised",
         }
         if upstream_root is not None:
             catalogs = []
