@@ -1,0 +1,62 @@
+{
+  "id": "repoqa-surface-test",
+  "dataset": {
+    "root": "repoqa_tools_dataset"
+  },
+  "scope": {
+    "tasks": [
+      "snf_retrieve_function"
+    ],
+    "instances": [
+      "repoqa-workspace-1"
+    ]
+  },
+  "evaluation": {
+    "enabled": false,
+    "judges": []
+  },
+  "configurations": {
+    "inline-code-full": {
+      "strategy": "inline",
+      "representation": "code",
+      "surface": "full"
+    },
+    "local-mcp-repoqa-ops": {
+      "strategy": "local_mcp",
+      "representation": "json",
+      "surface": "repoqa-ops"
+    }
+  },
+  "surfaces": {
+    "full": {
+      "type": "full_context"
+    },
+    "repoqa-ops": {
+      "type": "operations",
+      "operations": [
+        "list_files",
+        "list_symbols",
+        "get_symbol",
+        "read_file"
+      ]
+    }
+  },
+  "schemaVersion": 3,
+  "kind": "benchmark",
+  "models": {
+    "mock": {
+      "provider": "mock",
+      "name": "mock"
+    }
+  },
+  "candidates": [
+    [
+      "mock",
+      "inline-code-full"
+    ],
+    [
+      "mock",
+      "local-mcp-repoqa-ops"
+    ]
+  ]
+}

@@ -19,7 +19,7 @@ from ctxbench.ai.runtime import MCPRuntime
 from ctxbench.ai.trace import TraceCollector
 from ctxbench.benchmark import executor as executor_module
 from ctxbench.benchmark.evaluation import _evaluate_judge, build_evaluation_jobs, evaluate_run_result
-from ctxbench.benchmark.executor import execute_runspec
+from ctxbench.benchmark.executor import resolve_trial_dataset
 from ctxbench.benchmark.models import (
     EvaluationJudgeInfo,
     EvaluationTrace,
@@ -28,12 +28,22 @@ from ctxbench.benchmark.models import (
     TrialResult,
     TrialSpec,
 )
+from ctxbench.benchmark.runtime_adapter import TrialRuntimeAdapter
 from ctxbench.dataset.errors import CapabilityUnavailableError, UnsupportedRepresentationError
 from ctxbench.dataset.package import DatasetMetadata
 from ctxbench.dataset.payloads import ORACLE_UNAVAILABLE, ContextPayload, EvidencePayload, TaskPayload
-from ctxbench.dataset.provider import DatasetProvider
+from ctxbench.dataset.provider import LocalDatasetPackage
 from ctxbench.util.logging import PhaseLogger
 import json
+
+
+def _execute_trial_runtime(runspec, engine):
+    bridge = TrialRuntimeAdapter()
+    dataset = resolve_trial_dataset(runspec)
+    execution = executor_module.execute_runtime_request(
+        bridge.to_runtime_request(runspec), engine, dataset,
+    )
+    return bridge.to_trial_result(runspec, execution)
 
 
 def make_request(**overrides: object) -> AIRequest:
@@ -45,7 +55,7 @@ def make_request(**overrides: object) -> AIRequest:
         "strategy_name": "inline",
         "context_representation": "json",
         "params": {},
-        "metadata": {"taskId": "q1", "lattes_id": "cv-demo", "instanceId": "cv-demo", "surface": "full", "surfaceSpec": {"type": "full_context"}},
+        "metadata": {"taskId": "q1", "instance_id": "cv-demo", "instanceId": "cv-demo", "surface": "full", "surfaceSpec": {"type": "full_context"}},
     }
     payload.update(overrides)
     return AIRequest(**payload)
@@ -130,7 +140,7 @@ def test_dataset_provider_context_blocks_falls_back_to_instance_blocks_file(tmp_
     payload["instances"][0].pop("contextBlocks", None)
     (Path(dataset.root) / "tasks.instance.json").write_text(json.dumps(payload), encoding="utf-8")
 
-    provider = DatasetProvider.from_dataset(dataset)
+    provider = LocalDatasetPackage.from_dataset(dataset)
 
     assert provider.get_context_blocks("cv-demo") == {
         "summary": "Researcher in software engineering.",
@@ -415,7 +425,7 @@ def _run_result_for_evaluation(dataset: ExperimentDataset) -> TrialResult:
     )
 
 
-def test_execute_runspec_resolves_adapter_and_uses_get_context_for_inline(monkeypatch, tmp_path):
+def test__execute_trial_runtime_resolves_adapter_and_uses_get_context_for_inline(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
     adapter = FakeDatasetAdapter(context_content={"answers": {"q_year": 2020}})
     registry = FakeRegistry(adapter)
@@ -424,7 +434,7 @@ def test_execute_runspec_resolves_adapter_and_uses_get_context_for_inline(monkey
     model = RecordingModel()
     engine._models["recording"] = model
 
-    result = execute_runspec(_runspec_for_executor(dataset), engine)
+    result = _execute_trial_runtime(_runspec_for_executor(dataset), engine)
 
     assert result.response == "3"
     assert registry.resolved == [result.dataset]
@@ -433,7 +443,7 @@ def test_execute_runspec_resolves_adapter_and_uses_get_context_for_inline(monkey
     assert model.last_request.context == '{"answers": {"q_year": 2020}}'
 
 
-def test_execute_runspec_inline_metadata_uses_adapter_boundary_keys(monkeypatch, tmp_path):
+def test__execute_trial_runtime_inline_metadata_uses_adapter_boundary_keys(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
     adapter = FakeDatasetAdapter()
     monkeypatch.setattr(executor_module, "get_default_registry", lambda: FakeRegistry(adapter))
@@ -441,7 +451,7 @@ def test_execute_runspec_inline_metadata_uses_adapter_boundary_keys(monkeypatch,
     model = RecordingModel()
     engine._models["recording"] = model
 
-    execute_runspec(_runspec_for_executor(dataset), engine)
+    _execute_trial_runtime(_runspec_for_executor(dataset), engine)
 
     assert model.last_request is not None
     metadata = model.last_request.metadata
@@ -452,16 +462,16 @@ def test_execute_runspec_inline_metadata_uses_adapter_boundary_keys(monkeypatch,
     assert "instance_dir" not in metadata
 
 
-def test_execute_runspec_inline_unsupported_representation_propagates(monkeypatch, tmp_path):
+def test__execute_trial_runtime_inline_unsupported_representation_propagates(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
     adapter = FakeDatasetAdapter(unsupported_context=True)
     monkeypatch.setattr(executor_module, "get_default_registry", lambda: FakeRegistry(adapter))
 
     with pytest.raises(UnsupportedRepresentationError):
-        execute_runspec(_runspec_for_executor(dataset), Engine())
+        _execute_trial_runtime(_runspec_for_executor(dataset), Engine())
 
 
-def test_execute_runspec_local_function_uses_tool_provider_runtime(monkeypatch, tmp_path):
+def test__execute_trial_runtime_local_function_uses_tool_provider_runtime(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
     service = FakeLattesRuntime()
     adapter = FakeDatasetAdapter(tool_provider=service)
@@ -473,12 +483,12 @@ def test_execute_runspec_local_function_uses_tool_provider_runtime(monkeypatch, 
             super().__init__()
             constructed.append(provider)
 
-    monkeypatch.setattr(executor_module, "LocalFunctionRuntime", SpyLocalFunctionRuntime)
+    monkeypatch.setattr("ctxbench.runtime.runtime.LocalFunctionRuntime", SpyLocalFunctionRuntime)
     engine = Engine()
     model = RecordingModel()
     engine._models["recording"] = model
 
-    result = execute_runspec(_runspec_for_executor(dataset, strategy="local_function"), engine)
+    result = _execute_trial_runtime(_runspec_for_executor(dataset, strategy="local_function"), engine)
 
     assert result.status == "success"
     assert adapter.context_calls == []
@@ -489,7 +499,7 @@ def test_execute_runspec_local_function_uses_tool_provider_runtime(monkeypatch, 
     assert model.last_request.metadata["context_obtained"] is False
 
 
-def test_execute_runspec_local_mcp_uses_dataset_mcp_server(monkeypatch, tmp_path):
+def test__execute_trial_runtime_local_mcp_uses_dataset_mcp_server(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
 
     class FakeMCPServer:
@@ -504,12 +514,12 @@ def test_execute_runspec_local_mcp_uses_dataset_mcp_server(monkeypatch, tmp_path
         constructed.append(mcp_server)
         return FakeLattesRuntime()
 
-    monkeypatch.setattr(executor_module.MCPRuntime, "for_local_server", staticmethod(fake_for_local_server))
+    monkeypatch.setattr("ctxbench.runtime.runtime.MCPRuntime.for_local_server", staticmethod(fake_for_local_server))
     engine = Engine()
     model = RecordingModel()
     engine._models["recording"] = model
 
-    result = execute_runspec(_runspec_for_executor(dataset, strategy="local_mcp"), engine)
+    result = _execute_trial_runtime(_runspec_for_executor(dataset, strategy="local_mcp"), engine)
 
     assert result.status == "success"
     assert adapter.context_calls == []
@@ -523,15 +533,16 @@ def test_execute_runspec_local_mcp_uses_dataset_mcp_server(monkeypatch, tmp_path
     assert not any(event["name"] == "strategy.local_function.execute" for event in events)
 
 
-def test_execute_runspec_remote_mcp_does_not_call_tool_provider(monkeypatch, tmp_path):
+def test__execute_trial_runtime_remote_mcp_does_not_call_tool_provider(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
     adapter = FakeDatasetAdapter(tool_provider=FakeLattesRuntime())
     monkeypatch.setattr(executor_module, "get_default_registry", lambda: FakeRegistry(adapter))
+    monkeypatch.setattr("ctxbench.runtime.runtime.MCPRuntime.from_config", classmethod(lambda cls, config: FakeLattesRuntime()))
     engine = Engine()
     model = RecordingModel()
     engine._models["recording"] = model
 
-    result = execute_runspec(
+    result = _execute_trial_runtime(
         _runspec_for_executor(
             dataset,
             strategy="remote_mcp",
@@ -552,34 +563,34 @@ def test_execute_runspec_remote_mcp_does_not_call_tool_provider(monkeypatch, tmp
     assert not any(event["name"] == "strategy.local_mcp.execute" for event in events)
 
 
-def test_execute_runspec_local_function_missing_provider_raises(monkeypatch, tmp_path):
+def test__execute_trial_runtime_local_function_missing_provider_raises(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
     adapter = FakeDatasetAdapter(tool_provider=None)
     monkeypatch.setattr(executor_module, "get_default_registry", lambda: FakeRegistry(adapter))
 
     with pytest.raises(CapabilityUnavailableError):
-        execute_runspec(_runspec_for_executor(dataset, strategy="local_function"), Engine())
+        _execute_trial_runtime(_runspec_for_executor(dataset, strategy="local_function"), Engine())
 
 
-def test_execute_runspec_local_mcp_missing_server_raises(monkeypatch, tmp_path):
+def test__execute_trial_runtime_local_mcp_missing_server_raises(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
     adapter = FakeDatasetAdapter(tool_provider=FakeLattesRuntime(), mcp_server=None)
     monkeypatch.setattr(executor_module, "get_default_registry", lambda: FakeRegistry(adapter))
 
-    with pytest.raises(CapabilityUnavailableError, match="dataset MCP server"):
-        execute_runspec(_runspec_for_executor(dataset, strategy="local_mcp"), Engine())
+    with pytest.raises(CapabilityUnavailableError, match="mcp_server capability"):
+        _execute_trial_runtime(_runspec_for_executor(dataset, strategy="local_mcp"), Engine())
 
     assert adapter.tool_provider_calls == 0
     assert adapter.mcp_server_calls == 1
 
 
-def test_execute_runspec_remote_mcp_missing_config_raises_without_tool_provider(monkeypatch, tmp_path):
+def test__execute_trial_runtime_remote_mcp_missing_config_raises_without_tool_provider(monkeypatch, tmp_path):
     dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
     adapter = FakeDatasetAdapter(tool_provider=FakeLattesRuntime())
     monkeypatch.setattr(executor_module, "get_default_registry", lambda: FakeRegistry(adapter))
 
-    with pytest.raises(CapabilityUnavailableError, match=r"params\['mcp_server'\]"):
-        execute_runspec(_runspec_for_executor(dataset, strategy="remote_mcp"), Engine())
+    with pytest.raises(CapabilityUnavailableError, match="execution MCP server settings"):
+        _execute_trial_runtime(_runspec_for_executor(dataset, strategy="remote_mcp"), Engine())
 
     assert adapter.tool_provider_calls == 0
     assert adapter.mcp_server_calls == 0
@@ -599,7 +610,41 @@ def test_engine_inline_execution_records_prompt_trace_and_usage():
         "totalTokens": 12,
         "cachedInputTokens": 4,
         "cacheReadInputTokens": 4,
+        "knownTotalTokens": 12,
+        "totalTokensProvenance": "derived",
+        "usageCompleteness": "complete",
     }
+
+
+def test_trace_preserves_known_partial_usage_without_reporting_it_as_complete():
+    trace = TraceCollector()
+    trace.record_model_call(duration_ms=1, input_tokens=10, output_tokens=2, total_tokens=12,
+                            metadata={"provider": "mock"}, provider="mock")
+    trace.record_model_call(duration_ms=1, input_tokens=5, output_tokens=None, total_tokens=None,
+                            metadata={"provider": "recording"}, provider="recording")
+
+    metrics = trace.to_trace().metrics
+    assert metrics.totalTokens is None
+    assert metrics.knownTotalTokens == 17
+    assert metrics.usageCompleteness == "partial"
+    assert metrics.totalTokensProvenance == "unavailable"
+
+
+def test_failed_model_attempt_retains_measured_time_and_unknown_usage():
+    class FailingModel(ModelAdapter):
+        def generate(self, model_input, request, trace=None):
+            raise TimeoutError("provider timeout")
+
+    engine = Engine()
+    engine._models["failing"] = FailingModel()
+    result = engine.execute(make_request(provider_name="failing"))
+
+    metrics = result.trace["metrics"]
+    assert metrics["modelAttempts"] == 1
+    assert metrics["failedModelAttempts"] == 1
+    assert metrics["modelAttemptDurationMs"] is not None
+    assert metrics["usageCompleteness"] == "unavailable"
+    assert metrics["totalTokens"] is None
 
 
 def test_classify_provider_error_treats_taskgroup_as_transient():
@@ -608,6 +653,23 @@ def test_classify_provider_error_treats_taskgroup_as_transient():
     info = classify_provider_error("google", RuntimeError("unhandled errors in a TaskGroup (1 sub-exception)"))
 
     assert info.kind == "transient"
+
+
+def test_engine_error_trace_records_normalized_failure_category():
+    engine = Engine()
+    result = engine.execute(make_request(params={"context_limit_tokens": 1}))
+    error = next(event for event in result.trace["events"] if event["type"] == "error")
+    assert error["metadata"]["category"] == "context_overflow"
+    assert error["metadata"]["exceptionType"] == "RuntimeError"
+
+    class FailingModel(ModelAdapter):
+        def generate(self, model_input, request, trace=None):
+            raise RuntimeError("opaque provider failure")
+
+    engine._models["mock"] = FailingModel()
+    unknown = engine.execute(make_request())
+    unknown_error = next(event for event in unknown.trace["events"] if event["type"] == "error")
+    assert unknown_error["metadata"]["category"] == "provider_error"
 
 
 def test_engine_local_function_uses_resource_tools_and_records_calls():
@@ -637,21 +699,63 @@ def test_engine_local_function_uses_resource_tools_and_records_calls():
 
     assert result.answer == "Software engineering"
     assert runtime.calls == [("get_publications", {"lattes_id": "cv-demo", "start_year": 2020})]
-    assert "Researcher Lattes ID:" in model.inputs[0].prompt
+    assert "# Instance ID:\ncv-demo" in model.inputs[0].prompt
+    assert "Researcher Lattes ID:" not in model.inputs[0].prompt
     assert result.trace["metrics"]["mcpToolCalls"] == 1
 
 
 def test_engine_resolves_remote_mcp_and_keeps_local_mcp_distinct():
-    engine = Engine(tool_runtime_factories={"local_mcp": lambda: FakeLattesRuntime()})
+    engine = Engine(tool_runtime_factories={
+        "remote_mcp": lambda: FakeLattesRuntime(),
+        "local_mcp": lambda: FakeLattesRuntime(),
+    })
 
     remote_strategy, remote_runtime = engine._resolve_strategy("remote_mcp")
     local_strategy, local_runtime = engine._resolve_strategy("local_mcp")
 
     assert type(remote_strategy).__name__ == "MCPStrategy"
-    assert remote_runtime is None
+    assert remote_runtime is not None
     assert type(local_strategy).__name__ == "LocalMCPStrategy"
     assert local_runtime is not None
+    remote_runtime.close()
     local_runtime.close()
+
+
+def test_engine_rejects_unknown_provider_and_mock_tool_strategy():
+    engine = Engine()
+    unknown = engine.execute(make_request(provider_name="openai-compatible"))
+    unsupported = engine.execute(make_request(provider_name="mock", strategy_name="remote_mcp"))
+    assert "Unknown provider" in (unknown.error or "")
+    assert "does not support tool calling" in (unsupported.error or "")
+
+
+def test_engine_resolves_only_explicit_provider_aliases():
+    engine = Engine()
+    assert isinstance(engine._resolve_model("openai", "gpt-5").delegate, OpenAIModel)
+    assert isinstance(engine._resolve_model("claude", "claude-sonnet").delegate, ClaudeModel)
+    assert isinstance(engine._resolve_model("google", "gemini-flash").delegate, GeminiModel)
+
+
+def test_remote_mcp_runtime_applies_operation_allow_list(monkeypatch):
+    from ctxbench.ai.runtime import MCPRuntime
+
+    runtime = MCPRuntime.from_config({
+        "server_url": "https://example.test/mcp",
+        "allowed_operations": ["lookup"],
+    })
+
+    async def list_tools():
+        return [ToolSpec(name="lookup"), ToolSpec(name="delete")]
+
+    async def call_tool(name, arguments):
+        return ToolResult(name=name, content="ok")
+
+    monkeypatch.setattr(runtime, "_list_tools_async", list_tools)
+    monkeypatch.setattr(runtime, "_call_tool_async", call_tool)
+    assert [tool.name for tool in runtime.list_tools()] == ["lookup"]
+    with pytest.raises(ValueError, match="not allowed"):
+        runtime.call_tool("delete", {})
+    assert runtime.call_tool("lookup", {}).content == "ok"
 
 
 def test_trace_collector_recognizes_remote_mcp_strategy_span():
@@ -874,7 +978,7 @@ def test_judge_request_injects_structured_output_schema():
                 "provider": "openai",
                 "model": "recording_judge",
                 "temperature": 0,
-                "params": {},
+                "params": {"max_tokens": 256, "top_p": 0.4},
             },
         )(),
         prompt="Judge this response.",
@@ -894,9 +998,11 @@ def test_judge_request_injects_structured_output_schema():
     assert model.last_request.params["structured_output"]["schema"]["type"] == "object"
     assert model.last_request.params["structured_output"]["schema"]["required"] == ["correctness", "completeness"]
     assert model.last_request.params["prompt_cache_key"].startswith("jud:ctx:")
+    assert model.last_request.params["max_tokens"] == 256
+    assert model.last_request.params["top_p"] == 0.4
 
 
-def test_execute_runspec_persists_metrics_summary_with_nulls_for_remote_mcp(tmp_path):
+def test__execute_trial_runtime_persists_metrics_summary_for_client_remote_mcp(monkeypatch, tmp_path):
     dataset = write_mock_dataset(tmp_path / "dataset")
     runspec = TrialSpec.model_validate(
         {
@@ -905,8 +1011,8 @@ def test_execute_runspec_persists_metrics_summary_with_nulls_for_remote_mcp(tmp_
             "dataset": dataset.model_dump(mode="json"),
             "taskId": "q_year",
             "instanceId": "cv-demo",
-            "provider": "mock",
-            "model": "mock",
+            "provider": "recording",
+            "model": "recording",
             "strategy": "remote_mcp",
             "representation": "json",
             "surface": "ops",
@@ -916,11 +1022,11 @@ def test_execute_runspec_persists_metrics_summary_with_nulls_for_remote_mcp(tmp_
             "params": {"mcp_server": {"server_url": "https://example.test/mcp"}},
             "trace": {"enabled": True},
             "metadata": {
-                "canonicalId": "exp-1|q_year|cv-demo|mock|mock|remote_mcp|json|1",
+                "canonicalId": "exp-1|q_year|cv-demo|recording|recording|remote_mcp|json|1",
                 "taskId": "q_year",
                 "instanceId": "cv-demo",
-                "provider": "mock",
-                "modelName": "mock",
+                "provider": "recording",
+                "modelName": "recording",
                 "strategy": "remote_mcp",
                 "representation": "json",
                 "surface": "ops",
@@ -931,7 +1037,10 @@ def test_execute_runspec_persists_metrics_summary_with_nulls_for_remote_mcp(tmp_
         }
     )
 
-    result = execute_runspec(runspec, Engine())
+    monkeypatch.setattr("ctxbench.runtime.runtime.MCPRuntime.from_config", classmethod(lambda cls, config: FakeLattesRuntime()))
+    engine = Engine(tool_runtime_factories={"remote_mcp": lambda: FakeLattesRuntime()})
+    engine._models["recording"] = RecordingModel()
+    result = _execute_trial_runtime(runspec, engine)
 
     assert isinstance(result.response, str)
     assert result.metricsSummary["toolCalls"] == 0
@@ -941,9 +1050,32 @@ def test_execute_runspec_persists_metrics_summary_with_nulls_for_remote_mcp(tmp_
     assert any(event["name"] == "strategy.remote_mcp.execute" for event in events)
     assert not any(event["name"] == "strategy.mcp.execute" for event in events)
     assert result.trace.aiTrace.get("metrics", {}).get("strategyDurationMs") is not None
+    assert result.metricsSummary["totalDurationMs"] == result.timing.durationMs
+    assert result.metricsSummary["totalDurationProvenance"] == "measured"
+    assert result.metricsSummary["modelAttempts"] == 1
+
+    no_trace_runspec = runspec.model_copy(deep=True)
+    no_trace_runspec.trace.enabled = False
+    no_trace_result = _execute_trial_runtime(no_trace_runspec, engine)
+    assert no_trace_result.trace.aiTrace == {}
+    assert no_trace_result.metricsSummary["modelAttempts"] == 1
+    assert no_trace_result.metricsSummary["totalDurationMs"] == no_trace_result.timing.durationMs
+
+    class FailingModel(ModelAdapter):
+        def generate(self, model_input, request, trace=None):
+            raise TimeoutError("provider timeout")
+
+    failing_engine = Engine()
+    failing_engine._models["broken"] = FailingModel()
+    failed_spec = no_trace_runspec.model_copy(update={"provider": "broken"})
+    failed_result = _execute_trial_runtime(failed_spec, failing_engine)
+    assert failed_result.status == "error"
+    assert failed_result.metricsSummary["failedModelAttempts"] == 1
+    assert failed_result.metricsSummary["totalTokens"] is None
+    assert failed_result.metricsSummary["usageCompleteness"] == "unavailable"
 
 
-def test_execute_runspec_injects_openai_inline_prompt_cache_key(tmp_path):
+def test__execute_trial_runtime_injects_openai_inline_prompt_cache_key(tmp_path):
     dataset = write_mock_dataset(tmp_path / "dataset")
     runspec = TrialSpec.model_validate(
         {
@@ -982,7 +1114,7 @@ def test_execute_runspec_injects_openai_inline_prompt_cache_key(tmp_path):
     model = RecordingModel()
     engine._models["openai"] = model
 
-    execute_runspec(runspec, engine)
+    _execute_trial_runtime(runspec, engine)
 
     assert model.last_request is not None
     cache_key = model.last_request.params["prompt_cache_key"]
@@ -1048,8 +1180,9 @@ def test_rate_limited_model_retry_logs_structured_context(monkeypatch):
             "repeatIndex": 1,
         },
     )
+    trace = TraceCollector()
 
-    response = adapter.generate(ModelInput(prompt="Prompt"), request)
+    response = adapter.generate(ModelInput(prompt="Prompt"), request, trace=trace)
 
     assert response.text == "ok"
     started = [item for item in events if item[0] == "model.retry.started"]
@@ -1063,6 +1196,11 @@ def test_rate_limited_model_retry_logs_structured_context(monkeypatch):
     assert fields["taskId"] == "q_year"
     assert fields["modelId"] == "mock"
     assert fields["modelName"] == "mock"
+    metrics = trace.to_trace().metrics
+    assert metrics.modelAttempts == 2
+    assert metrics.failedModelAttempts == 1
+    assert metrics.modelAttemptDurationMs is not None
+    assert metrics.usageCompleteness == "unavailable"
 
 
 def test_rate_limited_model_tpm_wait_logs_info_and_logger_suppresses_without_verbose(monkeypatch):
@@ -1229,7 +1367,7 @@ def test_gemini_native_mcp_tool_accepts_remote_mcp_and_rejects_mcp():
         )
 
 
-def test_gemini_generate_uses_native_mcp_path_for_remote_mcp(monkeypatch):
+def test_gemini_remote_mcp_uses_client_supplied_tool_declarations(monkeypatch):
     model = GeminiModel()
     request = AIRequest(
         question="Task?",
@@ -1241,27 +1379,23 @@ def test_gemini_generate_uses_native_mcp_path_for_remote_mcp(monkeypatch):
         params={"mcp_server": {"server_url": "https://example.test/mcp"}},
         metadata={},
     )
-    expected = ModelResponse(text="ok")
-    called: dict[str, object] = {}
+    from types import SimpleNamespace
 
-    async def fake_generate_with_native_mcp(model_input, incoming_request):
-        called["strategy"] = incoming_request.strategy_name
-        return expected
+    sent: dict[str, object] = {}
+    response = SimpleNamespace(text="ok", candidates=[], usage_metadata=None)
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=lambda **kwargs: (sent.update(kwargs) or response)))
+    monkeypatch.setattr(model, "_create_client", lambda: client)
+    monkeypatch.setattr(model, "_sdk_types", lambda: None)
+    tool_input = ModelInput(
+        system_instruction="System",
+        prompt="Prompt",
+        tools=[ToolSpec(name="lookup", description="Lookup", input_schema={"type": "object"})],
+    )
+    result = model.generate(tool_input, request)
 
-    def fake_run_async(coro):
-        called["used"] = True
-        try:
-            return coro.send(None)
-        except StopIteration as exc:
-            return exc.value
-
-    monkeypatch.setattr(model, "_generate_with_native_mcp", fake_generate_with_native_mcp)
-    monkeypatch.setattr(model, "_run_async", fake_run_async)
-
-    result = model.generate(ModelInput(system_instruction="System", prompt="Prompt"), request)
-
-    assert called == {"used": True, "strategy": "remote_mcp"}
     assert result.text == "ok"
+    assert "mcp_servers" not in sent["config"]
+    assert sent["config"]["tools"][0]["function_declarations"][0]["name"] == "lookup"
 
 
 def test_mock_model_uses_task_metadata_lookup():
@@ -1409,7 +1543,7 @@ def test_evaluate_run_result_skips_when_context_block_missing(tmp_path):
     instances["instances"][0]["tasks"].append({"id": "q_missing"})
     instances_path.write_text(json.dumps(instances), encoding="utf-8")
 
-    provider = DatasetProvider.from_dataset(dataset)
+    provider = LocalDatasetPackage.from_dataset(dataset)
     events: list[tuple[str, str, dict[str, object]]] = []
     result = TrialResult.model_validate(
         {
@@ -1554,3 +1688,92 @@ def test_gemini_model_extracts_cached_input_tokens():
             self.usage_metadata = UsageMetadata()
 
     assert GeminiModel()._extract_cached_input_tokens(Response()) == 42
+
+
+class EchoMcpConfigModel(RecordingModel):
+    def generate(self, model_input: ModelInput, request: AIRequest, trace: TraceCollector | None = None) -> ModelResponse:
+        self.last_request = request
+        config = request.params["mcp_server"]
+        return ModelResponse(text=f"3 {config['auth_token']}", raw_response={"tools": [config]},
+                             input_tokens=11, output_tokens=1, total_tokens=12)
+
+
+def test__execute_trial_runtime_resolves_mcp_credentials_only_in_the_request_and_redacts_echoes(monkeypatch, tmp_path):
+    secret = "s3cr3t-token-value-0123456789"
+    monkeypatch.setenv("CTXBENCH_TEST_MCP_TOKEN", secret)
+    dataset = ExperimentDataset(root=str((tmp_path / "dataset").resolve()), id="ctxbench/fake", version="0.1.0")
+    monkeypatch.setattr(executor_module, "get_default_registry", lambda: FakeRegistry(FakeDatasetAdapter()))
+    monkeypatch.setattr("ctxbench.runtime.runtime.MCPRuntime.from_config", classmethod(lambda cls, config: FakeLattesRuntime()))
+    engine = Engine()
+    model = EchoMcpConfigModel()
+    engine._models["recording"] = model
+    config = {"server_url": "https://example.test/mcp", "auth_token": "${CTXBENCH_TEST_MCP_TOKEN}",
+              "headers": {"X-Api-Key": "Bearer ${CTXBENCH_TEST_MCP_TOKEN}", "X-MCP-Delay-Ms": "500"}}
+    runspec = _runspec_for_executor(dataset, strategy="remote_mcp", params={"mcp_server": config})
+    runspec.trace.save_raw_response = True
+
+    result = _execute_trial_runtime(runspec, engine)
+
+    assert model.last_request.params["mcp_server"]["auth_token"] == secret
+    assert model.last_request.params["mcp_server"]["headers"]["X-Api-Key"] == f"Bearer {secret}"
+    assert runspec.params["mcp_server"] == config
+    persisted = result.model_dump_json()
+    assert secret not in persisted
+    assert result.response == "3 [REDACTED]"
+    assert result.trace.rawResponse["tools"][0]["headers"] == {"X-Api-Key": "[REDACTED]", "X-MCP-Delay-Ms": "500"}
+
+
+def test_plan_params_keep_mcp_credential_placeholders_and_check_them(monkeypatch):
+    from ctxbench.util.env import resolve_plan_params
+
+    monkeypatch.setenv("CTXBENCH_TEST_MCP_URL", "https://example.test/mcp")
+    monkeypatch.setenv("CTXBENCH_TEST_MCP_TOKEN", "s3cr3t")
+    params = {"model_name": "m", "mcp_server": {"server_url": "${CTXBENCH_TEST_MCP_URL}",
+                                                "auth_token": "${CTXBENCH_TEST_MCP_TOKEN}",
+                                                "headers": {"Authorization": "Bearer ${CTXBENCH_TEST_MCP_TOKEN}"}}}
+    resolved = resolve_plan_params(params)
+    assert resolved["mcp_server"] == {**params["mcp_server"], "server_url": "https://example.test/mcp"}
+    monkeypatch.delenv("CTXBENCH_TEST_MCP_TOKEN")
+    with pytest.raises(ValueError, match="CTXBENCH_TEST_MCP_TOKEN"):
+        resolve_plan_params(params)
+
+
+def _error_category(result) -> str:
+    return next(event for event in result.trace["events"] if event["type"] == "error")["metadata"]["category"]
+
+
+def test_engine_error_category_comes_from_the_layer_that_failed():
+    tool_request = ModelResponse(
+        requested_tool_calls=[ToolCall(name="get_profile", arguments={"lattes_id": "cv-demo"})],
+        duration_ms=1, input_tokens=1, output_tokens=0, total_tokens=1,
+    )
+
+    class BrokenRuntime(FakeLattesRuntime):
+        def call_tool(self, name, arguments):
+            # Wording that looks like a provider failure must not change the category.
+            raise RuntimeError("429 rate limit: maximum context length exceeded")
+
+    engine = Engine(tool_runtime_factories={"local_function": BrokenRuntime})
+    engine._models["scripted"] = ScriptedToolModel([tool_request])
+    tool_failure = engine.execute(make_request(provider_name="scripted", strategy_name="local_function"))
+    assert _error_category(tool_failure) == "tool_error"
+
+    engine = Engine(tool_runtime_factories={"local_function": FakeLattesRuntime})
+    engine._models["scripted"] = ScriptedToolModel([tool_request, tool_request])
+    step_limit = engine.execute(make_request(provider_name="scripted", strategy_name="local_function",
+                                             params={"max_steps": 2}))
+    assert _error_category(step_limit) == "step_limit"
+
+    unsupported = Engine(tool_runtime_factories={"local_function": FakeLattesRuntime}).execute(
+        make_request(strategy_name="local_function"))
+    assert _error_category(unsupported) == "capability_unavailable"
+
+    not_a_provider_failure = Engine().execute(make_request(provider_name="no-such-provider"))
+    assert _error_category(not_a_provider_failure) == "unknown"
+
+
+def test_engine_classifies_context_overflow_whose_token_count_contains_429():
+    request = make_request(context=" ".join(["word"] * 1420), params={"context_limit_tokens": 5})
+    result = Engine().execute(request)
+    assert "429" in result.error
+    assert _error_category(result) == "context_overflow"

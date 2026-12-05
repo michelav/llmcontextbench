@@ -1,8 +1,44 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
+import re
 
 from ctxbench._compat import BaseModel, Field, ValidationError
+
+
+TASK_TEMPLATE_PATTERN = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+
+
+def render_task_template(
+    task_template: str,
+    parameters: dict[str, Any],
+    *,
+    on_warning: Callable[..., None] | None = None,
+    task_id: str,
+    instance_id: str,
+) -> str:
+    """Render declared task parameters and report missing or unused values."""
+    placeholders = TASK_TEMPLATE_PATTERN.findall(task_template)
+    if not placeholders:
+        if parameters and on_warning is not None:
+            for key in sorted(parameters):
+                on_warning("Unused task parameter; ignoring", taskId=task_id,
+                           instanceId=instance_id, parameter=key)
+        return task_template
+
+    rendered = task_template
+    for placeholder in placeholders:
+        if placeholder not in parameters and on_warning is not None:
+            on_warning("Missing task parameter; substituting empty string", taskId=task_id,
+                       instanceId=instance_id, parameter=placeholder)
+        rendered = rendered.replace("{" + placeholder + "}", str(parameters.get(placeholder, "")))
+
+    if on_warning is not None:
+        for key in sorted(parameters):
+            if key not in placeholders:
+                on_warning("Unused task parameter; ignoring", taskId=task_id,
+                           instanceId=instance_id, parameter=key)
+    return rendered
 
 
 class TaskValidation(BaseModel):
@@ -16,8 +52,8 @@ class TaskValidation(BaseModel):
         if not isinstance(data, dict):
             raise ValidationError("Task validation requires an object input.")
         validation_type = str(data.get("type", "")).strip()
-        if validation_type not in {"judge", "repoqa-scorer"}:
-            raise ValidationError("Task validation.type must be 'judge' or 'repoqa-scorer'.")
+        if not validation_type:
+            raise ValidationError("Task validation.type must name a judge or registered validator.")
         config = {
             str(key): value
             for key, value in data.items()

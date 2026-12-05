@@ -6,7 +6,7 @@ LLMContextBench is a Python-based command-line benchmark framework for evaluatin
 
 ## Architectural scope
 
-LLMContextBench supports experiments where a stable set of dataset instances and tasks is executed across different models, context formats, and context provisioning strategies.
+LLMContextBench supports two peer workflows over shared dataset, runtime, execution, evaluation, and analysis services. Benchmark planning freezes trial assignments; adaptive planning declares candidates and selects one at runtime for each request.
 
 The canonical workflow is:
 
@@ -29,6 +29,12 @@ llmctxbench export
    ↓
 results.csv
 ```
+
+Adaptive plans use `adaptive-plan.json` rather than `trials.jsonl`. Each request persists one
+decision, at most one attempt, its observation and its delivery; every invocation has a durable
+execution record. The adaptive `responses.jsonl` projection contains delivered responses, while
+attempt records retain failures and cost. See [the workflow contract](workflows/workflow-contract.md)
+and [the adaptive workflow](workflows/adaptive.md).
 
 ## Technology baseline
 
@@ -113,15 +119,18 @@ This documentation follows the C4 organization where it helps, without forcing u
 
 | File | Purpose |
 |---|---|
-| `artifact-contracts.md` | Authoritative artifact set, classification, provenance taxonomy, and no-alias policy. |
-| `vocabulary.md` | Canonical terminology and naming rules. |
-| `workflow.md` | User workflow, phases, commands, artifacts, and strategy overview. |
-| `cli-architecture.md` | CLI architecture, command contract, selectors, and migration notes. |
-| `system-context.md` | C4 Level 1: system context. |
-| `container.md` | C4 Level 2: containers/modules. |
-| `component.md` | C4 Level 3: internal components. |
-| `deployment.md` | C4 supplementary: physical/runtime deployment, including local and remote MCP. |
-| `dynamic.md` | C4 supplementary: runtime interaction flows for each strategy. |
+| [`domain-model.md`](domain-model.md) | Canonical terminology and naming rules, benchmark and adaptive. |
+| [`workflows/workflow-contract.md`](workflows/workflow-contract.md) | The `Workflow` protocol, the registry, shared phases and recovery. |
+| [`workflows/benchmark.md`](workflows/benchmark.md) | Benchmark workflow. |
+| [`workflows/adaptive.md`](workflows/adaptive.md) | Adaptive workflow: loop, signals, state, policies, plug-ins, disturbances, goals, resume. |
+| [`contracts/artifacts.md`](contracts/artifacts.md) | Artifact set, versions, authority, provenance taxonomy, no-alias policy. |
+| [`contracts/adaptive-plan.md`](contracts/adaptive-plan.md) | Frozen adaptive plan v4. |
+| [`contracts/manifest.md`](contracts/manifest.md) | Benchmark and adaptive manifests. |
+| [`contracts/records.md`](contracts/records.md) | Execution records, adaptive request records, projections. |
+| [`metrics-design.md`](metrics-design.md) | Metric principles, provenance, dimensions, adaptive metrics, run analysis. |
+| [`cli.md`](cli.md) | CLI architecture, command contract, selectors. |
+| [`c4/`](c4/) | C4 views: system context, container, component, deployment, dynamic. |
+| [`decisions/`](decisions/) | Architecture decision records. |
 
 ## C4 usage in this project
 
@@ -154,14 +163,22 @@ llmcontextbench/
 ├── pyproject.toml
 ├── src/
 │   └── ctxbench/
-│       ├── cli.py
-│       ├── commands/
-│       ├── benchmark/
-│       ├── dataset/
-│       ├── strategies/
-│       ├── models/
-│       ├── mcp/
-│       └── tracing/
+│       ├── cli.py         argument parsing and printing
+│       ├── commands/      thin wrappers over ctxbench.api
+│       ├── api/           public Python API (plan, open_run, Run, summarize, headroom)
+│       ├── core/          Workflow protocol and registry, definitions, fingerprint, provenance
+│       ├── benchmark/     benchmark workflow
+│       ├── adaptive/      adaptive workflow, policies, state, signals, assessors
+│       ├── workload/      request-list builder
+│       ├── phases/        shared eval and export phases
+│       ├── execution/     durable attempts
+│       ├── runtime/       provisioning runtime, disturbances
+│       ├── ai/            engine, model adapters, strategies, traces
+│       ├── dataset/       dataset protocols, resolution, provenance
+│       ├── adapters/      dataset adapters (Lattes, RepoQA)
+│       ├── metrics/       metric tables
+│       ├── analysis/      summarize, headroom
+│       └── util/
 ├── tests/
 ├── docs/
 └── examples/
@@ -209,10 +226,25 @@ outputs/<experimentId>/
         └── <trialId>.json
 ```
 
+Adaptive runs:
+
+```text
+outputs/<experimentId>/
+├── manifest.json
+├── resolved.json
+├── adaptive-plan.json
+├── adaptive-records/<requestId>.json
+├── adaptive-lifecycle.json
+├── execution-records/<key>/attempt-NNNNNN.json
+├── responses.jsonl
+├── evals.jsonl, judge_votes.jsonl
+└── traces/
+```
+
 ## Historical migration reference
 
 The table below is a migration reference only. The public CLI, selectors, artifact names, record fields, and strategy labels use the target forms only. Legacy names are not accepted as aliases.
-For the authoritative artifact contract, see `docs/architecture/artifact-contracts.md`.
+For the authoritative artifact contract, see `docs/architecture/contracts/artifacts.md`.
 
 | Current | Target |
 |---|---|

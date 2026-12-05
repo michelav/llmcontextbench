@@ -83,11 +83,30 @@ class ResolvedDatasetPackage:
     def get_evidence(self, instance_id: str, task_id: str) -> EvidencePayload:
         raise NotImplementedError("Dataset artifacts are not available from the S4 resolver package wrapper.")
 
+    def online_assessor(self, signal_id: str) -> object | None:
+        del signal_id
+        return None
+
     def get_oracle(self, instance_id: str, task_id: str) -> OracleUnavailable:
         return ORACLE_UNAVAILABLE
 
     def get_task_instance(self, instance_id: str, task_id: str) -> dict[str, object] | None:
         return None
+
+    def dataset_instructions(self) -> str | None:
+        return None
+
+    def resolve_surface(self, surface: object) -> object:
+        return surface
+
+    def mcp_server(self, *, allowed_operations=None) -> object | None:
+        return None
+
+    def request_features(self, instance_id: str, task_id: str) -> dict[str, object]:
+        return {}
+
+    def validators(self) -> dict[str, object]:
+        return {}
 
     def fixtures(self) -> object:
         return {}

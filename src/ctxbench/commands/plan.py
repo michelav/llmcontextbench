@@ -1,34 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 
-from ctxbench.adapters.registry import get_default_registry
-from ctxbench.benchmark.experiment_loader import load_experiment
-from ctxbench.benchmark.models import DatasetProvenance
-from ctxbench.benchmark.provisioning import PROVISIONING_ARTIFACT_VERSION, validate_artifact_directory
-from ctxbench.benchmark.paths import resolve_output_root, resolve_trials_path
-from ctxbench.benchmark.runspec_generator import generate_runspecs
-from ctxbench.dataset.cache import DatasetCache
-from ctxbench.dataset.conflicts import AmbiguousDatasetError
-from ctxbench.dataset.errors import AdapterUnavailableError
-from ctxbench.dataset.package import DatasetPackage
-from ctxbench.dataset.resolver import DatasetNotFoundError, DatasetResolver, MultiDatasetError
-from ctxbench.dataset.validation import validate_package
-from ctxbench.util.fs import ensure_dir, write_json
-from ctxbench.util.jsonl import write_jsonl
-from ctxbench.util.logging import PhaseLogger, ProgressTracker, dataset_log_context, trial_log_context
-
-
-def _dataset_provenance(package: DatasetPackage) -> DatasetProvenance:
-    capability_report = package.capability_report()
-    return DatasetProvenance(
-        id=package.identity(),
-        version=package.version(),
-        origin=package.origin(),
-        resolved_revision=capability_report.resolved_revision,
-        content_hash=capability_report.content_hash,
-        materialized_path=capability_report.materialized_path,
-    )
+from ctxbench.api.workflows import registry
+from ctxbench.util.logging import PhaseLogger
 
 
 def plan_command(
@@ -38,97 +14,21 @@ def plan_command(
     verbose: bool = False,
     progress: bool = False,
     cache_dir: Path | None = None,
+    plugin_paths: tuple[Path, ...] = (),
 ) -> int:
     logger = PhaseLogger(verbose=verbose)
-    logger.info("PLAN", "experiment.loaded", "Loading experiment", path=path)
-    experiment = load_experiment(path)
-    base_dir = Path(path).resolve().parent
-    cache = DatasetCache(cache_dir=cache_dir)
-    resolver = DatasetResolver()
-    try:
-        resolved = resolver.resolve_for_planning(experiment.dataset, cache)
-    except DatasetNotFoundError as exc:
-        raise DatasetNotFoundError(str(exc)) from exc
-    except AmbiguousDatasetError as exc:
-        raise AmbiguousDatasetError(str(exc)) from exc
-    except MultiDatasetError as exc:
-        raise MultiDatasetError(
-            "Experiment references to multiple datasets are not supported."
-        ) from exc
-    try:
-        adapter = get_default_registry().resolve(resolved.adapter_ref)
-    except AdapterUnavailableError:
-        adapter = resolved.package
-    adapter_metadata = adapter.metadata()
-    capability_report = validate_package(adapter)
-    dataset_provenance = _dataset_provenance(adapter)
-    logger.info(
-        "PLAN",
-        "dataset.resolved",
-        "Dataset resolved",
-        **dataset_log_context(dataset_provenance, dataset_name=adapter_metadata.name),
-        tasks=len(adapter.list_task_ids()),
-        instances=len(adapter.list_instance_ids()),
+    source_path = Path(path).resolve()
+    with source_path.open(encoding="utf-8") as stream:
+        definition_header = json.load(stream)
+    workflow = registry.for_definition(definition_header)
+    definition = workflow.load_definition(path, logger=logger)
+    outcome = workflow.plan(
+        definition,
+        output=Path(output) if output else None,
+        cache_dir=cache_dir,
+        plugin_paths=plugin_paths,
+        logger=logger,
+        progress=progress,
     )
-    logger.info(
-        "PLAN",
-        "dataset.capability.checked",
-        "Dataset capability check",
-        **dataset_log_context(dataset_provenance, dataset_name=adapter_metadata.name),
-        conformant=capability_report.conformant,
-        missingMandatory=len(capability_report.missing_mandatory),
-        nonconformantDescriptors=len(capability_report.nonconformant_descriptors),
-    )
-    runspecs = generate_runspecs(
-        experiment,
-        base_dir,
-        adapter,
-        dataset_provenance,
-        experiment_path=path,
-        on_warning=lambda message, **fields: logger.warn("PLAN", "trial.prepare.warning", message, **fields),
-    )
-    logger.info("PLAN", "trials.expanded", "Expanding trials", input=path, total=len(runspecs))
-
-    output_root = Path(output).resolve() if output else resolve_output_root(experiment, base_dir)
-    trials_path = resolve_trials_path(experiment, base_dir) if not output else output_root / "trials.jsonl"
-    manifest_path = output_root / "manifest.json"
-
-    if output_root.exists() and any(output_root.iterdir()):
-        validate_artifact_directory(output_root)
-        raise ValueError("Planning requires a fresh output directory to preserve existing trial snapshots.")
-    if trials_path.exists():
-        raise ValueError("Planning requires a fresh trials path.")
-    ensure_dir(output_root)
-
-    progress_tracker = ProgressTracker(total=len(runspecs), enabled=progress)
-    logger.progress = progress_tracker
-    progress_tracker.start()
-
-    payloads = []
-    for runspec in runspecs:
-        payloads.append(runspec.to_persisted_artifact())
-        logger.info("PLAN", "trial.prepared", "Trial prepared", **trial_log_context(runspec))
-        progress_tracker.advance()
-
-    write_jsonl(trials_path, payloads)
-    logger.info("PLAN", "trials.written", "Trials written", path=str(trials_path), total=len(payloads))
-
-    manifest = {
-        "provisioningArtifactVersion": PROVISIONING_ARTIFACT_VERSION,
-        "configurations": {key: experiment.configurations[key].model_dump(mode="json") for key in experiment.factors["configuration"]},
-        "surfaces": {key: value.model_dump(mode="json") for key, value in experiment.surfaces.items()},
-        "experimentId": experiment.id,
-        "experimentPath": str(Path(path).resolve()),
-        "dataset": dataset_provenance.model_dump(mode="json"),
-        "evaluation": {
-            "enabled": experiment.evaluation.enabled,
-            "judges": [item.model_dump(mode="json") for item in experiment.evaluation.judges],
-        },
-        "trace": experiment.trace.model_dump(mode="json"),
-        "artifacts": experiment.artifacts.model_dump(mode="json"),
-    }
-    write_json(manifest_path, manifest)
-    logger.info("PLAN", "manifest.written", "Manifest written", path=str(manifest_path))
-
-    print(f"Planned {len(runspecs)} trials → {trials_path}")
+    print(outcome.summary)
     return 0

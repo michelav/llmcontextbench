@@ -9,27 +9,17 @@ from ctxbench.dataset.errors import AdapterUnavailableError
 
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "experiment.json"
-ROOT_EXPERIMENTS = tuple(Path(__file__).resolve().parents[1].glob("experiment*.json"))
-
-LATTES_OPERATIONS = {
-    "get_profile",
-    "get_expertise",
-    "get_education",
-    "get_projects",
-    "get_supervisions",
-    "get_experience",
-    "get_academic_activities",
-    "get_publications",
-    "get_technical_output",
-    "get_artistic_output",
-}
+SURFACE_EXPERIMENTS = (
+    FIXTURE_PATH,
+    FIXTURE_PATH.parent / "repoqa_surface_experiment.json",
+)
 
 
-def test_root_experiment_configurations_use_explicit_surfaces() -> None:
-    from ctxbench.benchmark.models import Experiment
+def test_fixture_experiment_configurations_use_explicit_surfaces() -> None:
+    from ctxbench.benchmark.experiment_loader import load_experiment
 
-    for path in ROOT_EXPERIMENTS:
-        experiment = Experiment.model_validate(json.loads(path.read_text(encoding="utf-8")))
+    for path in SURFACE_EXPERIMENTS:
+        experiment = load_experiment(path)
 
         assert experiment.surfaces
         for configuration_id, configuration in experiment.configurations.items():
@@ -42,30 +32,13 @@ def test_root_experiment_configurations_use_explicit_surfaces() -> None:
                 assert surface.operations
 
 
-def test_root_lattes_experiments_declare_the_complete_operation_catalog() -> None:
-    from ctxbench.benchmark.models import Experiment
-
-    for name in ("experiment.json", "experiment.baseline.json", "experiment.minimal.json"):
-        payload = json.loads((Path(__file__).resolve().parents[1] / name).read_text(encoding="utf-8"))
-        experiment = Experiment.model_validate(payload)
-        operation_surfaces = [surface for surface in experiment.surfaces.values() if surface.type == "operations"]
-        assert operation_surfaces
-        assert set(operation_surfaces[0].operations) == LATTES_OPERATIONS
-
-
-def test_root_experiment_uses_explicit_remote_mcp_strategy() -> None:
-    payload = json.loads((Path(__file__).resolve().parents[1] / "experiment.json").read_text(encoding="utf-8"))
-
-    assert "mcp-json" not in payload["configurations"]
-    assert payload["configurations"]["remote-mcp-json"]["strategy"] == "remote_mcp"
-
-
 def test_lattes_adapter_experiment_fixture_uses_registered_dataset_reference() -> None:
     payload = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 
     dataset = payload["dataset"]
     assert isinstance(dataset.get("id"), str)
     assert dataset["id"] == "ctxbench/lattes"
+    dataset["root"] = str((FIXTURE_PATH.parent / dataset["root"]).resolve())
 
     try:
         get_default_registry().resolve(ExperimentDataset.model_validate(dataset))

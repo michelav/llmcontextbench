@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ctxbench.ai.failures import provider_call
 from ctxbench.ai.models.base import AIRequest, AIResult, ModelAdapter, ModelInput
 from ctxbench.ai.strategies.base import StrategyAdapter
 from ctxbench.ai.trace import TraceCollector
@@ -28,7 +29,8 @@ class InlineStrategy(StrategyAdapter):
                 system_instruction=request.system_instruction or DEFAULT_SYSTEM_INSTRUCTION,
                 prompt=prompt,
             )
-            model_response = model.generate(model_input, request, trace=trace)
+            with provider_call(request.provider_name, model):
+                model_response = model.generate(model_input, request, trace=trace)
             trace.record_model_call(
                 duration_ms=model_response.duration_ms,
                 input_tokens=model_response.input_tokens,
@@ -39,17 +41,10 @@ class InlineStrategy(StrategyAdapter):
                 cache_creation_input_tokens=model_response.cache_creation_input_tokens,
                 reasoning_tokens=model_response.reasoning_tokens,
                 metadata=model_response.metadata,
+                raw_response=model_response.raw_response,
+                provider=model_response.metadata.get("provider"),
             )
-            usage = {
-                "inputTokens": model_response.input_tokens,
-                "outputTokens": model_response.output_tokens,
-                "totalTokens": model_response.total_tokens,
-                "cachedInputTokens": model_response.cached_input_tokens,
-                "cacheReadInputTokens": model_response.cache_read_input_tokens,
-                "cacheCreationInputTokens": model_response.cache_creation_input_tokens,
-                "reasoningTokens": model_response.reasoning_tokens,
-            }
-            usage = {key: value for key, value in usage.items() if value is not None}
+            usage = trace.usage_summary()
             return AIResult(
                 answer=model_response.text,
                 raw_response=model_response.raw_response,

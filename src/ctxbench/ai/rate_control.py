@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import random
+import re
 import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from time import perf_counter
 from typing import Any, Callable
 
 from ctxbench.ai.models.base import AIRequest, ModelAdapter, ModelInput, ModelResponse
@@ -36,6 +38,7 @@ class ProviderErrorInfo:
     kind: str
     message: str
     retry_after_ms: int | None = None
+    category: str = "provider_error"
 
 
 def extract_rate_limit_config(request: AIRequest, params: dict[str, Any] | None = None) -> RateLimitConfig:
@@ -225,20 +228,43 @@ class RateControlRegistry:
             return controller
 
 
-def classify_provider_error(provider_name: str, exc: Exception) -> ProviderErrorInfo:
+def classify_provider_error(provider_name: str, exc: Exception, *,
+                            adapter: ModelAdapter | None = None) -> ProviderErrorInfo:
+    """Classify a failed provider call.
+
+    `adapter` is the model adapter that made the call. It recognises its own provider's
+    failures (context overflow); without it only rate limiting is told apart.
+    """
     message = str(exc)
     status_code = getattr(exc, "status_code", None) or getattr(exc, "status", None)
     retry_after = _extract_retry_after_ms(exc)
     lowered = message.lower()
-    if status_code == 429 or "429" in lowered or "rate limit" in lowered or "too many requests" in lowered:
-        return ProviderErrorInfo(kind="rate_limit", message=message, retry_after_ms=retry_after)
+    recognise = getattr(adapter, "failure_category", None)
+    category = (recognise(exc) if callable(recognise) else None) or "provider_error"
+    # Order matters. An HTTP 429 status is authoritative. A recognised context overflow comes
+    # next and is never retried. Only then is the message text searched for rate-limit wording;
+    # "429" must stand alone, because token counts in overflow messages can contain those digits.
+    if status_code == 429:
+        return ProviderErrorInfo(kind="rate_limit", message=message, retry_after_ms=retry_after,
+                                 category="rate_limited")
+    if category == "context_overflow":
+        return ProviderErrorInfo(kind="fatal", message=message, retry_after_ms=retry_after,
+                                 category=category)
+    if (re.search(r"(?<!\d)429(?!\d)", lowered) or "rate limit" in lowered
+            or "too many requests" in lowered):
+        return ProviderErrorInfo(kind="rate_limit", message=message, retry_after_ms=retry_after,
+                                 category="rate_limited")
     if isinstance(exc, TimeoutError):
-        return ProviderErrorInfo(kind="transient", message=message, retry_after_ms=retry_after)
+        return ProviderErrorInfo(kind="transient", message=message, retry_after_ms=retry_after,
+                                 category=category)
     if any(token in lowered for token in ("temporar", "timeout", "timed out", "connection reset", "connection aborted")):
-        return ProviderErrorInfo(kind="transient", message=message, retry_after_ms=retry_after)
+        return ProviderErrorInfo(kind="transient", message=message, retry_after_ms=retry_after,
+                                 category=category)
     if "taskgroup" in lowered or "sub-exception" in lowered:
-        return ProviderErrorInfo(kind="transient", message=message, retry_after_ms=retry_after)
-    return ProviderErrorInfo(kind="fatal", message=message, retry_after_ms=retry_after)
+        return ProviderErrorInfo(kind="transient", message=message, retry_after_ms=retry_after,
+                                 category=category)
+    return ProviderErrorInfo(kind="fatal", message=message, retry_after_ms=retry_after,
+                             category=category)
 
 
 def _extract_retry_after_ms(exc: Exception) -> int | None:
@@ -293,10 +319,14 @@ class RateLimitedModelAdapter(ModelAdapter):
     ) -> None:
         super().__init__(params=dict(delegate.params))
         self.delegate = delegate
+        self.supports_tool_calling = getattr(delegate, "supports_tool_calling", True)
         self.registry = registry
         self.provider_name = provider_name
         self.model_name = model_name
         self.event_logger = event_logger
+
+    def failure_category(self, exc: Exception) -> str | None:
+        return self.delegate.failure_category(exc)
 
     def generate(
         self,
@@ -306,7 +336,7 @@ class RateLimitedModelAdapter(ModelAdapter):
     ) -> ModelResponse:
         config = extract_rate_limit_config(request, self.delegate.params)
         if not config.enabled:
-            return self.delegate.generate(model_input, request, trace=trace)
+            return self._generate_attempt(model_input, request, trace)
         controller = self.registry.get_controller(self.provider_name, self.model_name, config)
         estimated_input, estimated_output, reserved_tokens = estimate_tokens(model_input, request, config)
         if trace is not None:
@@ -413,7 +443,7 @@ class RateLimitedModelAdapter(ModelAdapter):
             while True:
                 attempt += 1
                 try:
-                    response = self.delegate.generate(model_input, request, trace=trace)
+                    response = self._generate_attempt(model_input, request, trace)
                     actual_tokens = response.total_tokens
                     if actual_tokens is None and response.input_tokens is not None and response.output_tokens is not None:
                         actual_tokens = response.input_tokens + response.output_tokens
@@ -437,7 +467,7 @@ class RateLimitedModelAdapter(ModelAdapter):
                             actual_tokens=None,
                             error=exc,
                         )
-                    error_info = classify_provider_error(self.provider_name, exc)
+                    error_info = classify_provider_error(self.provider_name, exc, adapter=self.delegate)
                     if error_info.kind == "fatal" or attempt >= retry_policy.max_attempts:
                         if trace is not None and error_info.kind != "fatal":
                             trace.record_retry_give_up(
@@ -489,6 +519,24 @@ class RateLimitedModelAdapter(ModelAdapter):
                         },
                     )
                     time.sleep(sleep_ms / 1000.0)
+
+    def _generate_attempt(
+        self, model_input: ModelInput, request: AIRequest, trace: TraceCollector | None
+    ) -> ModelResponse:
+        started = perf_counter()
+        try:
+            response = self.delegate.generate(model_input, request, trace=trace)
+        except Exception:
+            if trace is not None:
+                trace.record_model_attempt(
+                    duration_ms=max(0, int((perf_counter() - started) * 1000)), failed=True
+                )
+            raise
+        if trace is not None:
+            trace.record_model_attempt(
+                duration_ms=max(0, int((perf_counter() - started) * 1000)), failed=False
+            )
+        return response
 
     def _log_event(self, level: str, event_name: str, message: str, fields: dict[str, object]) -> None:
         if self.event_logger is None:

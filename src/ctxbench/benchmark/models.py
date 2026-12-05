@@ -6,9 +6,10 @@ from typing import Any
 
 from ctxbench._compat import BaseModel, Field, ValidationError
 from ctxbench.benchmark.surfaces import SurfaceSpec, parse_surface
+from ctxbench.core.provisioning import ProvisioningConfiguration, VALID_STRATEGY_NAMES
+from ctxbench.dataset.provenance import DatasetProvenance
 
 MODEL_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
-VALID_STRATEGY_NAMES = {"inline", "local_function", "local_mcp", "remote_mcp"}
 
 
 def _model_dump_value(value: Any, mode: str) -> Any:
@@ -94,111 +95,6 @@ class ExperimentDataset(BaseModel):
         return str(Path(self.root) / "tasks.instance.json")
 
 
-class DatasetProvenance(BaseModel):
-    id: str
-    version: str
-    origin: str | None = None
-    resolved_revision: str | None = None
-    content_hash: str | None = None
-    materialized_path: str | None = None
-
-    @classmethod
-    def model_validate(cls, data: Any) -> "DatasetProvenance":
-        if isinstance(data, cls):
-            return data
-        if isinstance(data, ExperimentDataset):
-            root = data.root
-            inferred_id = data.id or (Path(root).name if root else "local-dataset")
-            inferred_version = data.version or "local"
-            return cls(
-                id=inferred_id,
-                version=inferred_version,
-                origin=data.origin or root,
-                materialized_path=root,
-            )
-        if isinstance(data, str):
-            root = str(Path(data).expanduser())
-            return cls(
-                id=Path(root).name or "local-dataset",
-                version="local",
-                origin=root,
-                materialized_path=root,
-            )
-        if isinstance(data, dict):
-            payload = dict(data)
-            legacy_paths = {"tasks", "contexts", "task_instances"}
-            if legacy_paths & set(payload) and "root" not in payload and "id" not in payload:
-                raise ValidationError(
-                    "Dataset provenance must reference a dataset root or id/version. "
-                    "Put tasks.json and tasks.instance.json in the dataset root "
-                    "and context files in <dataset>/context."
-                )
-            if "root" in payload:
-                root = str(payload.get("root") or "")
-                return cls(
-                    id=str(payload.get("id") or (Path(root).name if root else "local-dataset")),
-                    version=str(payload.get("version") or "local"),
-                    origin=str(payload.get("origin") or root) if (payload.get("origin") or root) else None,
-                    resolved_revision=payload.get("resolvedRevision") or payload.get("resolved_revision"),
-                    content_hash=payload.get("contentHash") or payload.get("content_hash"),
-                    materialized_path=str(
-                        payload.get("materializedPath")
-                        or payload.get("materialized_path")
-                        or root
-                    )
-                    if (
-                        payload.get("materializedPath")
-                        or payload.get("materialized_path")
-                        or root
-                    )
-                    else None,
-                )
-            if "id" in payload:
-                return cls(
-                    id=str(payload.get("id") or ""),
-                    version=str(payload.get("version") or ""),
-                    origin=str(payload.get("origin")) if payload.get("origin") is not None else None,
-                    resolved_revision=payload.get("resolvedRevision") or payload.get("resolved_revision"),
-                    content_hash=payload.get("contentHash") or payload.get("content_hash"),
-                    materialized_path=str(payload.get("materializedPath") or payload.get("materialized_path"))
-                    if (payload.get("materializedPath") or payload.get("materialized_path")) is not None
-                    else None,
-                )
-        raise ValidationError("DatasetProvenance requires an object input.")
-
-    def model_dump(self, mode: str = "python") -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "version": self.version,
-            "origin": self.origin,
-            "resolvedRevision": self.resolved_revision,
-            "contentHash": self.content_hash,
-            "materializedPath": self.materialized_path,
-        }
-
-    @property
-    def root(self) -> str | None:
-        return self.materialized_path or self.origin
-
-    @property
-    def tasks(self) -> str:
-        if not self.root:
-            raise ValueError("Dataset tasks path is unavailable without a local materialized path.")
-        return str(Path(self.root) / "tasks.json")
-
-    @property
-    def contexts(self) -> str:
-        if not self.root:
-            raise ValueError("Dataset contexts path is unavailable without a local materialized path.")
-        return str(Path(self.root) / "context")
-
-    @property
-    def task_instances(self) -> str:
-        if not self.root:
-            raise ValueError("Dataset task_instances path is unavailable without a local materialized path.")
-        return str(Path(self.root) / "tasks.instance.json")
-
-
 class ModelEntry(BaseModel):
     provider: str
     name: str
@@ -245,8 +141,6 @@ class ExperimentParams(BaseModel):
 
 class ExperimentExecution(BaseModel):
     repeats: int = 1
-    output: str | None = None
-    jsonl: str | None = None
 
 
 class ExperimentScope(BaseModel):
@@ -268,11 +162,6 @@ class ExperimentScope(BaseModel):
             instances=[str(item) for item in data.get("instances", []) if isinstance(item, str)],
             tasks=[str(item) for item in task_items if isinstance(item, str)],
         )
-
-
-class ExperimentExpansion(BaseModel):
-    output: str | None = None
-    jsonl: str | None = None
 
 
 class EvaluationModelConfig(BaseModel):
@@ -305,8 +194,6 @@ class EvaluationModelConfig(BaseModel):
 
 class ExperimentEvaluation(BaseModel):
     enabled: bool = False
-    output: str | None = None
-    jsonl: str | None = None
     judges: list[EvaluationModelConfig] = Field(default_factory=list)
     config: dict[str, Any] = Field(default_factory=dict)
 
@@ -319,12 +206,10 @@ class ExperimentEvaluation(BaseModel):
         config = {
             key: value
             for key, value in data.items()
-            if key not in {"enabled", "output", "jsonl", "judges"}
+            if key not in {"enabled", "judges"}
         }
         return cls(
             enabled=bool(data.get("enabled", False)),
-            output=data.get("output"),
-            jsonl=data.get("jsonl"),
             judges=[
                 EvaluationModelConfig.model_validate(item)
                 for item in data.get("judges", [])
@@ -348,28 +233,6 @@ class ExperimentArtifacts(BaseModel):
     writeIndividualJson: bool = False
 
 
-class ProvisioningConfiguration(BaseModel):
-    strategy: str
-    representation: str
-    surface: str
-
-    def __init__(self, **data: Any) -> None:
-        extra = set(data) - {"strategy", "representation", "surface"}
-        # Subclasses add identity and artifact fields.
-        if type(self) is ProvisioningConfiguration and extra:
-            raise ValueError(f"Unexpected configuration fields: {', '.join(sorted(extra))}")
-        super().__init__(**data)
-        if self.strategy not in VALID_STRATEGY_NAMES:
-            raise ValueError(f"unknown strategy: {self.strategy}")
-        if not self.representation.strip():
-            raise ValueError("Configuration representation must be non-empty.")
-        if self.strategy != "inline" and self.representation != "json":
-            raise ValueError("Tool strategies support only the json representation.")
-        if self.strategy == "inline":
-            # The referenced declaration is checked by Experiment once all surfaces are parsed.
-            return
-
-
 CONFIGURATION_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]*$")
 
 
@@ -378,7 +241,7 @@ class ProvisioningTreatment(ProvisioningConfiguration):
 
     def __init__(self, **data: Any) -> None:
         if "format" in data:
-            raise ValueError("Legacy provisioning artifact: use the previous benchmark version or re-plan in a fresh directory.")
+            raise ValueError("Unsupported provisioning artifact. Create a fresh benchmark plan.")
         super().__init__(**data)
         if not CONFIGURATION_ID_PATTERN.fullmatch(self.configurationId):
             raise ValueError("Configuration IDs must be lowercase identifiers.")
@@ -390,6 +253,10 @@ class ProvisioningTreatment(ProvisioningConfiguration):
 
 
 class Experiment(BaseModel):
+    resolvedDefinition: dict[str, Any] = Field(default_factory=dict)
+    selectedCandidates: list[tuple[str, str]] = Field(default_factory=list)
+    taskParams: dict[str, Any] = Field(default_factory=dict)
+    executionOptions: dict[str, Any] = Field(default_factory=dict)
     id: str
     name: str | None = None
     output: str = "outputs"
@@ -400,7 +267,6 @@ class Experiment(BaseModel):
     surfaces: dict[str, SurfaceSpec]
     models: dict[str, ModelEntry] = Field(default_factory=dict)
     params: ExperimentParams = Field(default_factory=ExperimentParams)
-    expansion: ExperimentExpansion = Field(default_factory=ExperimentExpansion)
     evaluation: ExperimentEvaluation = Field(default_factory=ExperimentEvaluation)
     trace: ExperimentTrace = Field(default_factory=ExperimentTrace)
     execution: ExperimentExecution = Field(default_factory=ExperimentExecution)
@@ -458,6 +324,7 @@ class Experiment(BaseModel):
                             "provider": entry.provider,
                             "model": entry.name,
                             "temperature": entry.params.get("temperature"),
+                            "params": dict(entry.params),
                             "id": j,
                         })
                     elif isinstance(j, dict):
@@ -466,8 +333,6 @@ class Experiment(BaseModel):
 
         if "params" in payload:
             payload["params"] = ExperimentParams.model_validate(payload["params"])
-        if "expansion" in payload and isinstance(payload["expansion"], dict):
-            payload["expansion"] = ExperimentExpansion.model_validate(payload["expansion"])
         if "evaluation" in payload and isinstance(payload["evaluation"], dict):
             payload["evaluation"] = ExperimentEvaluation.model_validate(payload["evaluation"])
         if "trace" in payload and isinstance(payload["trace"], dict):
@@ -476,10 +341,6 @@ class Experiment(BaseModel):
             payload["execution"] = ExperimentExecution.model_validate(payload["execution"])
         if "artifacts" in payload and isinstance(payload["artifacts"], dict):
             payload["artifacts"] = ExperimentArtifacts.model_validate(payload["artifacts"])
-        execution = payload.get("execution")
-        execution_output = execution.output if isinstance(execution, ExperimentExecution) else execution.get("output") if isinstance(execution, dict) else None
-        if not payload.get("output") and execution_output:
-            payload["output"] = execution_output
         experiment = super().model_validate(payload)
         experiment._validate_model()
         return experiment
@@ -576,9 +437,6 @@ class TrialMetadata(ProvisioningTreatment):
         if "questionId" in payload:
             raise ValueError("Public TrialMetadata input must use 'taskId', not 'questionId'.")
         return super().model_validate(payload)
-
-
-RunMetadata = TrialMetadata
 
 
 class TrialSpec(ProvisioningTreatment):
@@ -708,10 +566,7 @@ class TrialSpec(ProvisioningTreatment):
         }
 
 
-RunSpec = TrialSpec
-
-
-class RunTiming(BaseModel):
+class TrialTiming(BaseModel):
     startedAt: str
     finishedAt: str
     durationMs: int
@@ -726,9 +581,6 @@ class TrialTrace(BaseModel):
     error: str | None = None
 
 
-RunTrace = TrialTrace
-
-
 class EvaluationResult(BaseModel):
     status: str = "not_evaluated"
     passed: bool | None = None
@@ -739,6 +591,9 @@ class EvaluationResult(BaseModel):
 
 class TrialResult(ProvisioningTreatment):
     trialId: str
+    responseId: str | None = None
+    requestId: str | None = None
+    executionId: str | None = None
     experimentId: str
     dataset: DatasetProvenance
     taskId: str
@@ -758,7 +613,7 @@ class TrialResult(ProvisioningTreatment):
     response: str
     status: str
     errorMessage: str | None = None
-    timing: RunTiming
+    timing: TrialTiming
     usage: dict[str, Any] = Field(default_factory=dict)
     metricsSummary: dict[str, Any] = Field(default_factory=dict)
     trace: TrialTrace = Field(default_factory=TrialTrace)
@@ -790,8 +645,11 @@ class TrialResult(ProvisioningTreatment):
         if "instanceId" not in payload and "contextId" in payload:
             payload["instanceId"] = payload.get("contextId")
         original_id = str(payload.get("id") or "")
-        run_id = str(payload.get("trialId") or payload.get("id") or "")
+        response_id = str(payload.get("responseId") or "")
+        run_id = str(payload.get("trialId") or response_id or payload.get("id") or "")
         payload["trialId"] = run_id
+        if response_id:
+            payload["responseId"] = response_id
         if "metadata" not in payload:
             payload["metadata"] = {
                 "canonicalId": original_id or run_id,
@@ -820,8 +678,11 @@ class TrialResult(ProvisioningTreatment):
         return super().model_validate(payload)
 
     def to_persisted_artifact(self, *, trace_ref: str | None = None) -> dict[str, Any]:
+        identity = ({"responseId": self.responseId or self.trialId,
+                     "requestId": self.requestId, "executionId": self.executionId}
+                    if self.requestId else {"trialId": self.trialId})
         return {
-            "trialId": self.trialId,
+            **identity,
             "experimentId": self.experimentId,
             "taskId": self.taskId,
             "taskStatement": self.taskStatement,
@@ -871,9 +732,6 @@ class TrialResult(ProvisioningTreatment):
         }
 
 
-RunResult = TrialResult
-
-
 class EvaluationTrace(BaseModel):
     aiTrace: dict[str, Any] = Field(default_factory=dict)
     rawResponse: Any | None = None
@@ -895,6 +753,9 @@ class EvaluationItemResult(BaseModel):
     metadata: TrialMetadata
     experimentId: str
     trialId: str
+    responseId: str | None = None
+    requestId: str | None = None
+    executionId: str | None = None
     dataset: DatasetProvenance
     taskId: str
     instanceId: str | None = None
@@ -947,7 +808,9 @@ class EvaluationItemResult(BaseModel):
         judge_error_count = sum(1 for j in judges if isinstance(j, dict) and j.get("error"))
         if self.status == "skipped":
             eval_status = "skipped"
-        elif self.evaluationMethod == "repoqa-scorer":
+        elif self.status == "error":
+            eval_status = "error"
+        elif self.evaluationMethod not in {None, "judge"}:
             eval_status = "evaluated"
         elif judge_success_count == 0:
             eval_status = "error"
@@ -960,8 +823,12 @@ class EvaluationItemResult(BaseModel):
             if self.evaluationInputTokens is not None or self.evaluationOutputTokens is not None
             else None
         )
+        identity = ({"responseId": self.responseId or self.trialId,
+                     "requestId": self.requestId, "executionId": self.executionId}
+                    if self.requestId else {"trialId": self.trialId})
         payload = {
-            "trialId": self.trialId,
+            **identity,
+            **({"evaluationSchemaVersion": 2} if self.requestId else {}),
             "experimentId": self.experimentId,
             "dataset": self.dataset.model_dump(mode="json"),
             "instanceId": self.instanceId,
@@ -982,7 +849,7 @@ class EvaluationItemResult(BaseModel):
             "evaluationDurationMs": self.evaluationDurationMs,
             "contextBlocks": self.contextBlocks if self.contextBlocks else None,
         }
-        if self.evaluationMethod == "repoqa-scorer":
+        if self.evaluationMethod not in {None, "judge"}:
             payload["details"] = details
         return payload
 
@@ -1000,8 +867,12 @@ class EvaluationItemResult(BaseModel):
             out = judge.get("outputTokens")
             if inp is not None or out is not None:
                 total_tokens = (inp or 0) + (out or 0)
+            identity = ({"responseId": self.responseId or self.trialId,
+                         "requestId": self.requestId, "executionId": self.executionId}
+                        if self.requestId else {"trialId": self.trialId})
             votes.append({
-                "trialId": self.trialId,
+                **identity,
+                **({"judgeVoteSchemaVersion": 2} if self.requestId else {}),
                 "experimentId": self.experimentId,
                 "dataset": self.dataset.model_dump(mode="json"),
                 "instanceId": self.instanceId,
@@ -1039,6 +910,9 @@ class EvaluationRunSummary(BaseModel):
 class EvaluationTrialResult(BaseModel):
     experimentId: str
     trialId: str
+    responseId: str | None = None
+    requestId: str | None = None
+    executionId: str | None = None
     dataset: DatasetProvenance
     taskId: str
     items: list[EvaluationItemResult] = Field(default_factory=list)
@@ -1059,9 +933,6 @@ class EvaluationTrialResult(BaseModel):
         payload["metadata"] = TrialMetadata.model_validate(payload["metadata"])
         payload = _coerce_dataset_provenance(payload)
         return super().model_validate(payload)
-
-
-EvaluationRunResult = EvaluationTrialResult
 
 
 class EvaluationBatchSummary(BaseModel):

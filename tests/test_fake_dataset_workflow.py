@@ -3,8 +3,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from ctxbench.ai.engine import Engine
+from ctxbench.benchmark import evaluation as evaluation_module
+from ctxbench.benchmark.evaluation import EvaluationTrace
 from ctxbench.commands.plan import plan_command
+from ctxbench.commands.execute import execute_command
+from ctxbench.commands.eval import eval_command
+from ctxbench.commands.export import export_command
+from ctxbench.commands.metrics import metrics_command
+from ctxbench.commands.status import status_command
 from ctxbench.dataset.cache import DatasetCache
 from ctxbench.dataset.materialization import MaterializationManifest
 from ctxbench.dataset.provider import LocalDatasetPackage
@@ -13,6 +22,7 @@ from ctxbench.util.jsonl import read_jsonl
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+pytestmark = [pytest.mark.workflow, pytest.mark.e2e]
 FIXTURE_ROOT = REPO_ROOT / "tests" / "fixtures" / "fake_dataset"
 EXPERIMENT_PATH = FIXTURE_ROOT / "experiment.json"
 DATASET_ROOT = FIXTURE_ROOT / "dataset"
@@ -95,13 +105,16 @@ def test_fake_dataset_plan_workflow_uses_env_cache_root_for_cached_dataset(
     experiment_path.write_text(
         json.dumps(
             {
+                "schemaVersion": 3,
+                "kind": "benchmark",
                 "id": "exp-fake-cached",
                 "output": "outputs",
                 "dataset": {"id": "ctxbench/fake-dataset", "version": "0.1.0"},
                 "scope": {"instances": [], "tasks": []},
-                "factors": {"model": [{"provider": "mock", "name": "mock"}], "configuration": ['inline-json']},
+                "models": {"mock": {"provider": "mock", "name": "mock"}},
                 "configurations": {'inline-json': {'strategy': 'inline', 'representation': 'json', 'surface': 'full'}},
                 "surfaces": {"full": {"type": "full_context"}},
+                "candidates": [["mock", "inline-json"]],
                 "evaluation": {"enabled": False, "judges": []},
             }
         ),
@@ -114,3 +127,67 @@ def test_fake_dataset_plan_workflow_uses_env_cache_root_for_cached_dataset(
     manifest = json.loads((output_root / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["dataset"]["id"] == "ctxbench/fake-dataset"
     assert manifest["dataset"]["materializedPath"]
+
+
+def test_fake_dataset_static_benchmark_lifecycle_preserves_assignments(
+    monkeypatch,
+    tmp_path: Path,
+    capsys,
+) -> None:
+    monkeypatch.chdir(REPO_ROOT)
+    output_root = tmp_path / "benchmark"
+    experiment = json.loads(EXPERIMENT_PATH.read_text(encoding="utf-8"))
+    experiment["dataset"]["root"] = str(DATASET_ROOT.resolve())
+    experiment["evaluation"] = {
+        "enabled": True,
+        "judges": [{"provider": "mock", "model": "mock-judge"}],
+    }
+    versioned_experiment = tmp_path / "experiment-v3.json"
+    versioned_experiment.write_text(json.dumps(experiment), encoding="utf-8")
+    assert plan_command(
+        str(versioned_experiment), output=str(output_root), cache_dir=tmp_path / "cache"
+    ) == 0
+    manifest = json.loads((output_root / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["provisioningArtifactVersion"] == 4
+
+    trial_rows = read_jsonl(output_root / "trials.jsonl")
+    assert trial_rows
+    assignments = {
+        row["trialId"]: (row["configurationId"], row["strategy"], row["representation"])
+        for row in trial_rows
+    }
+
+    assert execute_command(str(output_root / "trials.jsonl")) == 0
+    response_rows = read_jsonl(output_root / "responses.jsonl")
+    assert {row["trialId"] for row in response_rows} == set(assignments)
+    assert {
+        row["trialId"]: (row["configurationId"], row["strategy"], row["representation"])
+        for row in response_rows
+    } == assignments
+
+    def fake_judge_request(**kwargs):
+        config = kwargs["config"]
+        return (
+            {
+                "correctness": {"rating": "meets", "justification": "fixture"},
+                "completeness": {"rating": "meets", "justification": "fixture"},
+            },
+            evaluation_module.EvaluationJudgeInfo(
+                used=True, role="judge", provider=config.provider, model=config.model
+            ),
+            EvaluationTrace(),
+        )
+
+    monkeypatch.setattr(evaluation_module, "_judge_request", fake_judge_request)
+    assert eval_command(str(output_root / "responses.jsonl")) == 0
+    eval_rows = read_jsonl(output_root / "evals.jsonl")
+    assert len(eval_rows) == len(response_rows)
+    assert {row["trialId"] for row in eval_rows} == set(assignments)
+    assert export_command(str(output_root / "evals.jsonl")) == 0
+    assert (output_root / "results.csv").exists()
+    assert metrics_command([str(output_root)]) == 0
+    assert (output_root / "metrics" / "trial_metrics.csv").exists()
+    assert status_command(str(output_root)) == 0
+    status_output = capsys.readouterr().out
+    assert "execute" in status_output
+    assert "eval" in status_output

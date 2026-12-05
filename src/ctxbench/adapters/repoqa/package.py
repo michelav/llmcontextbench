@@ -5,14 +5,17 @@ from pathlib import Path
 from typing import override
 
 from ctxbench.benchmark.models import ExperimentDataset
-from ctxbench.dataset.capabilities import DatasetCapabilityReport
+from ctxbench.benchmark.surfaces import ResolvedSurface, SurfaceSpec
+from ctxbench.dataset.capabilities import DatasetCapabilityReport, SignalCapability, SignalCost
 from ctxbench.dataset.errors import UnsupportedRepresentationError
 from ctxbench.dataset.package import DatasetMetadata
 from ctxbench.dataset.payloads import ContextPayload, EvidencePayload, TaskPayload
 from ctxbench.dataset.provider import LocalDatasetPackage
 from ctxbench.dataset.validation import validate_package
 from ctxbench.adapters.repoqa.mcp_server import build_repoqa_mcp_server
-from ctxbench.adapters.repoqa.tools import RepoQAToolService
+from ctxbench.adapters.repoqa.tools import REPOQA_ALL_OPERATIONS, RepoQAToolService
+from ctxbench.adaptive.sensors import AssessmentInput, QualityObservation, SensorClass, SensorCost
+from ctxbench.core.provenance import Provenance, TokenUsage
 from ctxbench.util.fs import load_json
 
 
@@ -28,7 +31,55 @@ REPRESENTATION_ARTIFACTS = {
 }
 
 
+class _RepoQAOnlineAssessor:
+    """Reference-data scorer exposed as an explicit privileged online signal."""
+
+    def __init__(self, dataset_root: str | Path, capability: SignalCapability) -> None:
+        self.dataset_root = Path(dataset_root)
+        self.capability = capability
+
+    def assess(self, item: AssessmentInput) -> QualityObservation:
+        # Same rule and default threshold as offline evaluation (`score_repoqa_response`). An
+        # experiment-specific offline threshold (validationConfig) is not applied online.
+        from ctxbench.adapters.repoqa.evaluation import score_repoqa_response
+
+        response = item.response.strip()
+        passed = bool(response) and score_repoqa_response(
+            self.dataset_root, item.instance_id, response)["passed"]
+        value = float(passed)
+        return QualityObservation(
+            request_id=item.request_id, candidate_id=item.candidate_id,
+            metric_id=self.capability.metric_id, value=value, value_scale=self.capability.value_scale or "unit",
+            assessor_id=self.capability.signal_id, assessor_version=self.capability.version,
+            sensor_class=SensorClass.ORACLE, provenance=Provenance.DERIVED,
+            cost=SensorCost(None, Provenance.UNAVAILABLE, TokenUsage(0, Provenance.DERIVED)),
+            uses_reference_data=True,
+        )
+
+
 class RepoQADatasetAdapter(LocalDatasetPackage):
+    def semantic_quality_assessors(self) -> tuple[SignalCapability, ...]:
+        return (SignalCapability(
+            signal_id="repoqa-reference-scorer",
+            version="1",
+            metric_id="repoqa_correctness",
+            sensor_class="oracle",
+            value_provenance="derived",
+            cost=SignalCost(None, "unavailable", 0, "derived"),
+            value_scale="binary",
+            uses_reference_data=True,
+            deployment_scope="reference-data",
+        ),)
+
+    def online_assessor(self, signal_id: str) -> object | None:
+        capability = next((row for row in self.semantic_quality_assessors()
+                           if row.signal_id == signal_id), None)
+        return _RepoQAOnlineAssessor(self._root, capability) if capability is not None else None
+
+    def validators(self) -> dict[str, object]:
+        from ctxbench.adapters.repoqa.evaluation import evaluate_configured_response
+        return {"repoqa-scorer": evaluate_configured_response}
+
     REPRESENTATION_ARTIFACTS: dict[str, str] = REPRESENTATION_ARTIFACTS
 
     def __init__(self, dataset_root: str | Path) -> None:
@@ -47,10 +98,13 @@ class RepoQADatasetAdapter(LocalDatasetPackage):
     def metadata(self) -> DatasetMetadata:
         return DatasetMetadata(
             name="CTXBench RepoQA",
-            description="RepoQA Search Needle Function dataset adapted to CTXBench.",
+            description=(
+                "RepoQA Search Needle Function dataset adapted to CTXBench with operation-mediated "
+                "context access and deterministic RepoQA scoring."
+            ),
             domain="software-repository",
             intended_uses="Evaluate context provisioning strategies for code-context retrieval tasks.",
-            limitations="Initial adapter supports inline context. Deterministic RepoQA scoring is added later.",
+            limitations="Tool access is limited to the declared RepoQA operation surface. Scoring uses the deterministic RepoQA scorer.",
             license_url=None,
             citation_url=None,
         )
@@ -67,11 +121,19 @@ class RepoQADatasetAdapter(LocalDatasetPackage):
     def fixtures(self) -> object:
         return self._root
 
-    def tool_provider(self) -> object | None:
-        return RepoQAToolService(contexts_dir=self.dataset_paths.contexts)
+    def resolve_surface(self, surface: SurfaceSpec) -> ResolvedSurface:
+        if surface.type == "full_context":
+            return ResolvedSurface(declaration=surface)
+        unknown = [name for name in surface.operations if name not in REPOQA_ALL_OPERATIONS]
+        if unknown:
+            raise ValueError(f"Unknown RepoQA operations: {', '.join(unknown)}")
+        return ResolvedSurface(declaration=surface, operations=tuple(surface.operations))
 
-    def mcp_server(self) -> object:
-        return build_repoqa_mcp_server(contexts_dir=self.dataset_paths.contexts)
+    def tool_provider(self, *, allowed_operations: list[str] | None = None) -> object | None:
+        return RepoQAToolService(contexts_dir=self.dataset_paths.contexts, allowed_operations=allowed_operations)
+
+    def mcp_server(self, *, allowed_operations: list[str] | None = None) -> object:
+        return build_repoqa_mcp_server(contexts_dir=self.dataset_paths.contexts, allowed_operations=allowed_operations)
 
     def dataset_instructions(
         self,

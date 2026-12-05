@@ -1,0 +1,38 @@
+{
+  "workflowKind": "adaptive",
+  "schemaVersion": 4,
+  "id": "adaptive-minimal",
+  "output": "outputs",
+  "seed": 1,
+  "labels": {"example": "minimal"},
+  "dataset": {
+    "id": "ctxbench/fake-dataset",
+    "version": "0.1.0",
+    "root": "../datasets/fake"
+  },
+  "models": {
+    "mock": {"provider": "mock", "name": "mock", "modelParams": {"max_tokens": 128}}
+  },
+  "surfaces": {"full": {"type": "full_context"}},
+  "configurations": {
+    "inline-json": {"strategy": "inline", "representation": "json", "surface": "full"}
+  },
+  "candidates": {
+    "inline-mock": {"model": "mock", "configuration": "inline-json"}
+  },
+  "taskParams": {},
+  "execution": {"options": {}},
+  "workload": {
+    "requests": [
+      {"requestId": "request-1", "taskId": "task_role", "instanceId": "person-001"}
+    ]
+  },
+  "policy": {"ref": "static", "params": {"candidate": "inline-mock"}},
+  "window": {"requests": 5, "mode": "sliding"},
+  "signals": [],
+  "acceptance": {"minimumResponseLength": 0},
+  "goals": [],
+  "disturbances": [],
+  "evaluation": {"enabled": false, "judges": []},
+  "trace": {"enabled": false, "writeFiles": false}
+}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from time import perf_counter
+from copy import deepcopy
 from typing import Any, Callable
 
 from ctxbench.ai.models.base import ToolResult, ToolSpec
@@ -47,9 +48,46 @@ READ_FILE_SCHEMA = {
     "additionalProperties": False,
 }
 
+FIND_SYMBOL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "workspace_id": {"type": "string"},
+        "query": {"type": "string"},
+        "k": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5},
+    },
+    "required": ["workspace_id", "query"],
+    "additionalProperties": False,
+}
 
-def list_repoqa_tool_specs() -> list[ToolSpec]:
-    return [
+FIND_SYMBOL_DESCRIPTION = (
+    "Search a RepoQA workspace for the code symbols that best match a description of what the code does. "
+    "Pass the description (or key words from it) as query. Returns the top k symbols (default 5, at most 20), "
+    "best first, each with symbol_id, name, path and complete code."
+)
+
+REPOQA_OPERATIONS = ("list_files", "list_symbols", "get_symbol", "read_file")
+
+REPOQA_LEAN_OPERATIONS = tuple(name + "_lean" for name in REPOQA_OPERATIONS)
+REPOQA_TASK_OPERATIONS = ("find_symbol",)
+REPOQA_ALL_OPERATIONS = REPOQA_OPERATIONS + REPOQA_LEAN_OPERATIONS + REPOQA_TASK_OPERATIONS
+
+
+def normalize_allowed_operations(allowed_operations: list[str] | tuple[str, ...] | None) -> tuple[str, ...]:
+    if allowed_operations is None:
+        return REPOQA_OPERATIONS
+    selected = tuple(allowed_operations)
+    if not selected:
+        raise ValueError("RepoQA allowed_operations must contain at least one operation.")
+    if len(selected) != len(set(selected)):
+        raise ValueError("RepoQA allowed_operations must not contain duplicate operation names.")
+    unknown = [name for name in selected if name not in REPOQA_ALL_OPERATIONS]
+    if unknown:
+        raise ValueError(f"Unknown RepoQA operations: {', '.join(unknown)}")
+    return tuple(name for name in REPOQA_ALL_OPERATIONS if name in selected)
+
+
+def list_repoqa_tool_specs(*, include_lean: bool = False) -> list[ToolSpec]:
+    defaults = [
         ToolSpec(
             name="list_files",
             description="List visible repository files and metadata for a RepoQA workspace.",
@@ -77,6 +115,22 @@ def list_repoqa_tool_specs() -> list[ToolSpec]:
         ),
     ]
 
+    descriptions = (
+        "List visible file paths for a RepoQA workspace.",
+        "List flat symbols with stable IDs, qualified names, kinds and documentation. Optional path (file or directory) and kind filters; function includes methods.",
+        "Return complete visible code for one RepoQA symbol.",
+        "Return only the visible file content for a RepoQA workspace.",
+    )
+    if not include_lean:
+        return defaults
+    task = [ToolSpec(name="find_symbol", description=FIND_SYMBOL_DESCRIPTION, input_schema=FIND_SYMBOL_SCHEMA)]
+    lean_symbols_schema = deepcopy(LIST_SYMBOLS_SCHEMA)
+    for field in ("path", "kind"):
+        lean_symbols_schema["properties"][field] = {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None}
+    return defaults + [ToolSpec(name=spec.name + "_lean", description=description,
+                                input_schema=lean_symbols_schema if spec.name == "list_symbols" else spec.input_schema)
+                       for spec, description in zip(defaults, descriptions)] + task
+
 
 class RepoQAToolService:
     def __init__(
@@ -85,15 +139,36 @@ class RepoQAToolService:
         contexts_dir: str | None = None,
         dataset_root: str | None = None,
         provider: RepoQAProvider | None = None,
+        allowed_operations: list[str] | None = None,
     ) -> None:
         self._provider = provider or RepoQAProvider(contexts_dir=contexts_dir, dataset_root=dataset_root)
-        self._tools = list_repoqa_tool_specs()
+        self._allowed_operations = normalize_allowed_operations(allowed_operations)
+        specs = {spec.name: spec for spec in list_repoqa_tool_specs(include_lean=True)}
+        self._tools = [specs[name] for name in self._allowed_operations]
         self._handlers: dict[str, Callable[[dict[str, Any]], Any]] = {
             "list_files": self._call_list_files,
             "list_symbols": self._call_list_symbols,
             "get_symbol": self._call_get_symbol,
             "read_file": self._call_read_file,
+            "find_symbol": self._call_find_symbol,
         }
+        for name in REPOQA_LEAN_OPERATIONS:
+            self._handlers[name] = self._lean_handler(name)
+        self._handlers = {name: self._handlers[name] for name in self._allowed_operations}
+
+    def _lean_handler(self, name):
+        def call(arguments):
+            workspace = _require_string(arguments, "workspace_id")
+            method = getattr(self._provider, name)
+            if name == "list_symbols_lean":
+                return method(workspace, path=_optional_string(arguments, "path"),
+                              kind=_optional_string(arguments, "kind"))
+            if name == "get_symbol_lean":
+                return method(workspace, _require_string(arguments, "symbol_id"))
+            if name == "read_file_lean":
+                return method(workspace, _require_string(arguments, "path"))
+            return method(workspace)
+        return call
 
     def list_tools(self) -> list[ToolSpec]:
         return list(self._tools)
@@ -101,7 +176,7 @@ class RepoQAToolService:
     def call_tool(self, name: str, arguments: dict[str, Any]) -> ToolResult:
         handler = self._handlers.get(name)
         if handler is None:
-            raise KeyError(f"Unknown RepoQA tool: {name}")
+            raise KeyError(f"Unselected or unknown RepoQA tool: {name}")
         started_at = perf_counter()
         workspace_id = _require_string(arguments, "workspace_id")
         try:
@@ -143,6 +218,15 @@ class RepoQAToolService:
             _require_string(arguments, "workspace_id"),
             _require_string(arguments, "symbol_id"),
         )
+
+    def _call_find_symbol(self, arguments: dict[str, Any]) -> list[dict[str, Any]]:
+        k = arguments.get("k", 5)
+        if k is None:
+            k = 5
+        if isinstance(k, bool) or not isinstance(k, int):
+            raise ValueError("RepoQA find_symbol requires 'k' to be an integer when provided.")
+        return self._provider.find_symbol(_require_string(arguments, "workspace_id"),
+                                          _require_string(arguments, "query"), k)
 
     def _call_read_file(self, arguments: dict[str, Any]) -> dict[str, Any]:
         return self._provider.read_file(

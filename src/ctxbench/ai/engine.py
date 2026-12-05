@@ -7,6 +7,7 @@ from ctxbench.ai.models.claude import ClaudeModel
 from ctxbench.ai.models.gemini import GeminiModel
 from ctxbench.ai.models.mock import MockModel
 from ctxbench.ai.models.openai import OpenAIModel
+from ctxbench.ai.failures import failure_category, provider_call, tag_failure
 from ctxbench.ai.rate_control import RateControlRegistry, RateLimitedModelAdapter
 from ctxbench.ai.runtime import ToolRuntime
 from ctxbench.ai.strategies.local_function import LocalFunctionStrategy
@@ -29,22 +30,25 @@ class Engine:
         }
         self._strategies: dict[str, StrategyAdapter] = {
             "inline": InlineStrategy(),
-            "remote_mcp": MCPStrategy(),
         }
         self._tool_runtime_factories = dict(tool_runtime_factories or {})
         self._rate_control_registry = RateControlRegistry()
         self._event_logger = event_logger
 
-    def execute(self, request: AIRequest) -> AIResult:
+    def execute(self, request: AIRequest, *, model_interceptor: Callable | None = None) -> AIResult:
         trace = TraceCollector()
         trace.metrics.contextChars = len(request.context)
         trace.metrics.contextBytes = len(request.context.encode("utf-8"))
         trace.metrics.taskStatementChars = len(request.question)
-        trace.metrics.questionTokensEstimated = len(request.question.split()) or None
+        trace.metrics.taskStatementTokensEstimated = len(request.question.split()) or None
         owned_runtime: ToolRuntime | None = None
         try:
             with trace.span("engine.execute", "engine.execute"):
                 model = self._resolve_model(request.provider_name, request.model_name, request.params)
+                # Validate the resolved adapter, not a disturbance wrapper around it.
+                self._validate_capabilities(model, request.strategy_name)
+                if model_interceptor is not None:
+                    model = model_interceptor(model)
                 strategy, owned_runtime = self._resolve_strategy(request.strategy_name)
                 result = strategy.execute(model, request, trace)
         except Exception as exc:
@@ -54,6 +58,9 @@ class Engine:
                     "provider_name": request.provider_name,
                     "model_name": request.model_name,
                     "strategy_name": request.strategy_name,
+                    "exceptionModule": exc.__class__.__module__,
+                    "exceptionType": exc.__class__.__name__,
+                    "category": failure_category(exc),
                 },
             )
             result = AIResult(answer="", error=str(exc))
@@ -63,17 +70,23 @@ class Engine:
         result.trace = trace.to_trace().model_dump(mode="json")
         return result
 
-    def execute_model_input(self, request: AIRequest, model_input: ModelInput) -> AIResult:
+    def execute_model_input(self, request: AIRequest, model_input: ModelInput, *,
+                            model_interceptor: Callable | None = None) -> AIResult:
         trace = TraceCollector()
         trace.metrics.contextChars = len(request.context)
         trace.metrics.contextBytes = len(request.context.encode("utf-8"))
         trace.metrics.taskStatementChars = len(request.question)
-        trace.metrics.questionTokensEstimated = len(request.question.split()) or None
+        trace.metrics.taskStatementTokensEstimated = len(request.question.split()) or None
         trace.metrics.promptChars = len(model_input.prompt)
         try:
             with trace.span("engine.execute_model_input", "engine.execute_model_input"):
                 model = self._resolve_model(request.provider_name, request.model_name, request.params)
-                model_response = model.generate(model_input, request, trace=trace)
+                # Validate the resolved adapter, not a disturbance wrapper around it.
+                self._validate_capabilities(model, request.strategy_name)
+                if model_interceptor is not None:
+                    model = model_interceptor(model)
+                with provider_call(request.provider_name, model):
+                    model_response = model.generate(model_input, request, trace=trace)
                 trace.record_model_call(
                     duration_ms=model_response.duration_ms,
                     input_tokens=model_response.input_tokens,
@@ -84,17 +97,10 @@ class Engine:
                     cache_creation_input_tokens=model_response.cache_creation_input_tokens,
                     reasoning_tokens=model_response.reasoning_tokens,
                     metadata=model_response.metadata,
+                    raw_response=model_response.raw_response,
+                    provider=model_response.metadata.get("provider"),
                 )
-                usage = {
-                    "inputTokens": model_response.input_tokens,
-                    "outputTokens": model_response.output_tokens,
-                    "totalTokens": model_response.total_tokens,
-                    "cachedInputTokens": model_response.cached_input_tokens,
-                    "cacheReadInputTokens": model_response.cache_read_input_tokens,
-                    "cacheCreationInputTokens": model_response.cache_creation_input_tokens,
-                    "reasoningTokens": model_response.reasoning_tokens,
-                }
-                usage = {key: value for key, value in usage.items() if value is not None}
+                usage = trace.usage_summary()
                 result = AIResult(
                     answer=model_response.text,
                     raw_response=model_response.raw_response,
@@ -108,6 +114,9 @@ class Engine:
                     "provider_name": request.provider_name,
                     "model_name": request.model_name,
                     "execution_mode": "direct-model-input",
+                    "exceptionModule": exc.__class__.__module__,
+                    "exceptionType": exc.__class__.__name__,
+                    "category": failure_category(exc),
                 },
             )
             result = AIResult(answer="", error=str(exc))
@@ -124,8 +133,8 @@ class Engine:
                 model_name=model_name,
                 event_logger=self._event_logger,
             )
-        lowered = name.lower()
-        if lowered.startswith("gpt") or lowered.startswith("openai"):
+        normalized = name.strip().lower()
+        if normalized in {"openai", "gpt"}:
             resolved = OpenAIModel(params=params)
             return RateLimitedModelAdapter(
                 resolved,
@@ -134,7 +143,7 @@ class Engine:
                 model_name=model_name,
                 event_logger=self._event_logger,
             )
-        if lowered.startswith("gemini") or lowered.startswith("google"):
+        if normalized in {"google", "gemini"}:
             resolved = GeminiModel(params=params)
             return RateLimitedModelAdapter(
                 resolved,
@@ -143,7 +152,7 @@ class Engine:
                 model_name=model_name,
                 event_logger=self._event_logger,
             )
-        if lowered.startswith("claude") or lowered.startswith("anthropic"):
+        if normalized in {"anthropic", "claude"}:
             resolved = ClaudeModel(params=params)
             return RateLimitedModelAdapter(
                 resolved,
@@ -152,14 +161,18 @@ class Engine:
                 model_name=model_name,
                 event_logger=self._event_logger,
             )
-        resolved = MockModel(params=params)
-        return RateLimitedModelAdapter(
-            resolved,
-            self._rate_control_registry,
-            provider_name=name,
-            model_name=model_name,
-            event_logger=self._event_logger,
-        )
+        raise ValueError(f"Unknown provider: {name}")
+
+    @staticmethod
+    def _validate_capabilities(model: ModelAdapter, strategy_name: str) -> None:
+        if strategy_name in {"local_function", "local_mcp", "remote_mcp"} and not getattr(
+            model, "supports_tool_calling", True
+        ):
+            error = ValueError(
+                f"Provider {model.__class__.__name__} does not support tool calling required by {strategy_name}."
+            )
+            tag_failure(error, "capability_unavailable")
+            raise error
 
     def _resolve_strategy(self, name: str) -> tuple[StrategyAdapter, ToolRuntime | None]:
         strategy = self._strategies.get(name)
@@ -169,10 +182,13 @@ class Engine:
         if runtime_factory is None:
             raise ValueError(f"Unknown strategy: {name}")
         runtime = runtime_factory()
-        if name == "local_function":
-            return LocalFunctionStrategy(runtime), runtime
-        if name == "local_mcp":
-            return LocalMCPStrategy(runtime), runtime
+        client_strategies = {
+            "local_function": LocalFunctionStrategy,
+            "local_mcp": LocalMCPStrategy,
+            "remote_mcp": MCPStrategy,
+        }
+        if name in client_strategies:
+            return client_strategies[name](runtime), runtime
         runtime.close()
         raise ValueError(f"Unknown strategy: {name}")
 

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
-from ctxbench.benchmark.selectors import RunSelector, load_ids_from_file, load_ids_from_stdin
+from ctxbench.benchmark.selectors import TrialSelector, load_ids_from_file, load_ids_from_stdin
 from ctxbench.commands.dataset import fetch_command_from_args, inspect_command_from_args
 from ctxbench.commands.eval import eval_command
 from ctxbench.commands.execute import execute_command
@@ -128,8 +129,8 @@ def _resolve_trial_ids(args: argparse.Namespace) -> tuple[str, ...]:
     return tuple(ids)
 
 
-def _selector_from_args(args: argparse.Namespace, *, include_status: bool = False) -> RunSelector:
-    return RunSelector(
+def _selector_from_args(args: argparse.Namespace, *, include_status: bool = False) -> TrialSelector:
+    return TrialSelector(
         model=_parse_multi_str(getattr(args, "model", []) or []),
         provider=_parse_multi_str(getattr(args, "provider", []) or []),
         instance=_parse_multi_str(getattr(args, "instance", []) or []),
@@ -154,11 +155,11 @@ def _selector_from_args(args: argparse.Namespace, *, include_status: bool = Fals
     )
 
 
-def _metrics_selector_from_args(args: argparse.Namespace) -> RunSelector:
+def _metrics_selector_from_args(args: argparse.Namespace) -> TrialSelector:
     selector = _selector_from_args(args, include_status=True)
     execution_status = _parse_multi_str(getattr(args, "execution_status", []) or [])
     not_execution_status = _parse_multi_str(getattr(args, "not_execution_status", []) or [])
-    return RunSelector(
+    return TrialSelector(
         model=selector.model,
         provider=selector.provider,
         instance=selector.instance,
@@ -188,7 +189,7 @@ def _metrics_selector_from_args(args: argparse.Namespace) -> RunSelector:
 # ---------------------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="llmctxbench", description="LLMContextBench benchmark CLI")
+    parser = argparse.ArgumentParser(prog="llmctxbench", description="LLMContextBench benchmark and adaptive workflows")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # ── ctxbench dataset ───────────────────────────────────────────────────
@@ -223,14 +224,16 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ── ctxbench plan ──────────────────────────────────────────────────────
     plan_parser = subparsers.add_parser(
-        "plan", help="Expand an experiment into trials.jsonl"
+        "plan", help="Freeze a benchmark trial plan or adaptive workflow plan"
     )
-    plan_parser.add_argument("path", help="Path to the experiment JSON file")
+    plan_parser.add_argument("path", help="Versioned benchmark definition or workflowKind=adaptive definition JSON")
     plan_parser.add_argument(
         "--output", metavar="DIR",
         help="Override output directory (default: experiment.output/<id>/)",
     )
     plan_parser.add_argument("--cache-dir", help="Override dataset cache root for this command")
+    plan_parser.add_argument("--plugin-path", action="append", default=[], metavar="DIR",
+                             help="Add a directory to the import path for workflow plug-ins (repeatable)")
     plan_parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
     plan_parser.add_argument("--progress", action="store_true", help="Show progress bar")
     plan_parser.set_defaults(
@@ -240,31 +243,40 @@ def build_parser() -> argparse.ArgumentParser:
             cache_dir=args.cache_dir,
             verbose=args.verbose,
             progress=args.progress,
+            plugin_paths=tuple(Path(item) for item in args.plugin_path),
         )
     )
 
     # ── ctxbench execute ───────────────────────────────────────────────────
     execute_parser = subparsers.add_parser(
-        "execute", help="Execute trials and collect responses"
+        "execute", help="Execute a frozen benchmark or adaptive workflow plan"
     )
     execute_parser.add_argument(
         "trials", nargs="?", default=None,
-        help="Path to trials.jsonl (default: ./trials.jsonl)",
+        help="Path to trials.jsonl or adaptive-plan.json (default: ./trials.jsonl)",
     )
     execute_parser.add_argument(
         "--force", action="store_true",
-        help="Re-execute even when responses already exist",
+        help="Create a new attempt even when the latest attempt is complete",
+    )
+    execute_parser.add_argument(
+        "--retry-uncertain", action="store_true",
+        help="Create a new attempt when the previous attempt may have been interrupted",
     )
     _add_selector_args(execute_parser)
     execute_parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
     execute_parser.add_argument("--progress", action="store_true", help="Show progress bar")
+    execute_parser.add_argument("--plugin-path", action="append", default=[], metavar="DIR",
+                                help="Add a directory to the import path for workflow plug-ins (repeatable)")
     execute_parser.set_defaults(
         func=lambda args: execute_command(
             args.trials,
             force=args.force,
+            retry_uncertain=args.retry_uncertain,
             verbose=args.verbose,
             progress=args.progress,
             selector=_selector_from_args(args),
+            plugin_paths=tuple(Path(item) for item in args.plugin_path),
         )
     )
 
@@ -375,7 +387,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     metrics_parser.add_argument(
         "inputs", nargs="+",
-        help="Experiment output directory containing trials.jsonl",
+        help="Benchmark or adaptive workflow output directory",
     )
     metrics_parser.add_argument(
         "--output", metavar="DIR",
@@ -430,7 +442,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Experiment output directory (default: current directory)",
     )
     status_parser.add_argument(
-        "--by", metavar="FIELD", choices=["model", "configuration", "representation", "strategy", "instance", "task", "judge"],
+        "--by", metavar="FIELD", choices=["model", "configuration", "representation", "strategy", "instance", "task", "candidate", "judge"],
         help="Break down counts by field",
     )
     status_parser.set_defaults(
