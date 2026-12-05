@@ -286,9 +286,45 @@ interpreting scheduled rates. Token and duration summaries expose known counts, 
 and means so partial coverage remains visible. Request rows preserve provenance.
 Adaptive cost uses all recorded attempts through the existing metrics implementation.
 Benchmark costs sum recorded attempt results when available, with response fallback
-for historical artifacts. Benchmark duration sums attempt execution durations, while
-adaptive duration uses the ledger's request duration. Compare those latency scopes
-explicitly when interpreting static versus adaptive runs.
+for historical artifacts. The optional tables expose two duration indicators:
+
+- `generationDurationMs` sums runtime execution durations of all generation attempts
+  in both workflows, including failed attempts. A single observed attempt has
+  `generationDurationProvenance=measured`; several have `derived`. If any attempt
+  lacks a duration, the sum is unavailable. Historical benchmark responses provide
+  a single-attempt fallback when execution records are absent. A recorded zero is
+  retained. Requests without attempts have unavailable duration.
+- `requestDurationMs` uses the adaptive ledger's complete request clock, including
+  policy and online assessment. Benchmark attempt timestamps do not delimit that
+  lifecycle, so benchmark request duration is unavailable. Adaptive records marked
+  interrupted also have unavailable request duration because their clock may cover
+  only a resumed invocation. Generation sums still include their recorded attempts.
+  Provenance is explicit in `requestDurationProvenance`.
+
+Both durations have aggregate `KnownCount`, `KnownSum` and `KnownMean` columns.
+Known counts use all scheduled requests, including requests without delivery.
+A request with partial generation timing contributes no generation total to these
+aggregates. Empty populations have blank sums and means. Offline scorer time is
+accounted for in evaluation artifacts.
+
+These are derived CSV changes relative to commit 9437851: regenerate the optional
+comparison tables to add generation duration and replace the ambiguous
+`durationProvenance` column with `requestDurationProvenance`. Published datasets,
+canonical JSONL schemas and standard report outputs retain their contracts.
+
+Duration checks can run without an upstream checkout:
+
+```sh
+PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_scorer_comparison_durations.py
+```
+
+To verify a run manually, generate the optional metrics and export tables in separate
+directories using the commands above and compare both files with `diff -u`.
+Benchmark rows should have blank `requestDurationMs` and unavailable request
+provenance. Inspect `generationDurationMs` against the sum of each attempt's
+`result.timing.durationMs`. For adaptive, compare request duration with the request
+ledger, except for interrupted requests. See each duration's `KnownCount` before
+comparing aggregate means.
 
 The mock provider's textual responses usually score zero. These commands validate
 artifact flow. Native tests supply controlled correct and partially correct answers.

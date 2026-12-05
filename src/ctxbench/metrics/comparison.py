@@ -26,11 +26,13 @@ def build_comparison(roots):
         adaptive = (root / 'adaptive-plan.json').exists()
         evaluations = {identity(r): r for r in optional_rows(root / 'evals.jsonl')}
         if adaptive:
+            from ctxbench.adaptive.artifacts import load_adaptive_request_records
             from ctxbench.metrics.adaptive import build_adaptive_metrics
             plan = json.loads((root / 'adaptive-plan.json').read_text())
             scheduled = plan['requests']
             measured, _ = build_adaptive_metrics(root)
             costs = {r['requestId']: r for r in measured}
+            request_records = load_adaptive_request_records(root)
             group = json.dumps(plan['policy'], sort_keys=True)
         else:
             scheduled = optional_rows(root / 'trials.jsonl')
@@ -58,11 +60,28 @@ def build_comparison(roots):
                 if attempts:
                     totals = [(a.get('usage') or {}).get('totalTokens') for a in attempts]
                     tokens = sum(totals) if all(isinstance(v, int) for v in totals) else None
-            timing = response.get('timing') or {}
-            duration = cost.get('requestDurationMs') if adaptive else timing.get('durationMs')
-            if not adaptive and attempts:
-                durations = [(a.get('timing') or {}).get('durationMs') for a in attempts]
-                duration = sum(durations) if all(isinstance(v, (int, float)) for v in durations) else None
+            if adaptive:
+                generation = {
+                    'generationDurationMs': cost.get('generationDurationMs'),
+                    'generationDurationProvenance': cost.get('generationDurationProvenance', 'unavailable'),
+                }
+                duration = cost.get('requestDurationMs')
+                duration_provenance = cost.get('requestDurationProvenance', 'unavailable')
+                # A resumed ledger clock can cover only the resumed invocation.
+                if request_records.get(key, {}).get('interrupted'):
+                    duration = None
+                    duration_provenance = 'unavailable'
+                if duration is None:
+                    duration_provenance = 'unavailable'
+            else:
+                from ctxbench.metrics.adaptive import _generation_duration
+                generation_attempts = [{'result': attempt} for attempt in attempts]
+                if not generation_attempts and response:
+                    generation_attempts = [{'result': response}]
+                generation = _generation_duration(generation_attempts)
+                # Attempt timestamps do not delimit the full request lifecycle.
+                duration = None
+                duration_provenance = 'unavailable'
             metadata = task.get('metadata') or {}
             record = {
                 'source': str(root), 'id': key, 'instanceId': task.get('instanceId'),
@@ -73,8 +92,9 @@ def build_comparison(roots):
                 'evaluationStatus': evaluation.get('status'), 'evaluationMethod': method or task.get('validationType'),
                 'generationTotalTokens': tokens,
                 'tokenProvenance': cost.get('generationTotalTokensProvenance', 'unavailable') if adaptive else (response.get('metricsSummary') or {}).get('totalTokensProvenance', 'unavailable'),
+                **generation,
                 'requestDurationMs': duration,
-                'durationProvenance': cost.get('requestDurationProvenance', 'unavailable') if adaptive else ('derived' if duration is not None else 'unavailable'),
+                'requestDurationProvenance': duration_provenance,
             }
             if not adaptive and attempts:
                 record['tokenProvenance'] = 'derived' if tokens is not None else 'unavailable'
@@ -103,7 +123,7 @@ def build_comparison(roots):
                            name + 'ScoredRate': sum(values) / len(values) if values else None,
                            name + 'ScheduledRate': sum(values) / n,
                            name + 'EvaluationCoverage': len(values) / delivered if delivered else None})
-        for field in ('generationTotalTokens', 'requestDurationMs'):
+        for field in ('generationTotalTokens', 'generationDurationMs', 'requestDurationMs'):
             values = [r[field] for r in items if r[field] is not None]
             result[field + 'KnownCount'] = len(values)
             result[field + 'KnownSum'] = sum(values) if values else None

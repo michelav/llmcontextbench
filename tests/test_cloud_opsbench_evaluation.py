@@ -114,4 +114,7 @@ def test_benchmark_comparison_sums_all_attempts(tmp_path, monkeypatch):
         {'result': {'usage': {'totalTokens': 20}, 'timing': {'durationMs': 6}}}])
     rows, _ = build_comparison([tmp_path])
     assert rows[0]['generationTotalTokens'] == 32
-    assert rows[0]['requestDurationMs'] == 10
+    assert rows[0]['generationDurationMs'] == 10
+    assert rows[0]['generationDurationProvenance'] == 'derived'
+    assert rows[0]['requestDurationMs'] is None
+    assert rows[0]['requestDurationProvenance'] == 'unavailable'
