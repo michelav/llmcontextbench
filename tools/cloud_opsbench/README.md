@@ -1,6 +1,11 @@
-# Cloud-OpsBench offline pilot
+# Cloud-OpsBench offline releases
 
-These tools prepare reproducible offline data packages. The current pilot is `native-v2`: conventional task files, native evidence, CLI discovery, operation surfaces and adaptive planning are integrated. Scorer registration and provider-backed studies remain pending. No model API calls or dependency installation are needed for building or planning.
+These tools prepare reproducible offline data packages. The complete release is
+`native-full-v1`, reconciled against pinned GitHub and HF sources. The two-case
+`native-v2` pilot remains the integration fixture. Native evidence, task files,
+CLI discovery, operation surfaces, adaptive planning and deterministic outcome
+scoring are integrated. Building and validating releases uses offline checks and
+requires no model API calls or dependency installation.
 
 See [native-v2 CLI integration](#native-v2-cli-integration) for current commands. The `pilot-v1` and `native-v1` instructions below describe preserved historical releases.
 
@@ -330,3 +335,89 @@ The mock provider's textual responses usually score zero. These commands validat
 artifact flow. Native tests supply controlled correct and partially correct answers.
 Trajectory metrics, statistical confidence intervals and provider-backed studies are
 separate work. Lattes and RepoQA use their existing standard evaluation and reports.
+
+## Reconciled complete native release
+
+`native-full-v1` selects all 754 incidents from the immutable HF index: 550 Boutique
+and 204 Train-Ticket. GitHub remains the source of native snapshots, tools and
+scoring at `0a9faaa95371e5272c936908010bf257e455d776`. The HF distribution is
+`v1.0.1`, pinned by `hf-source.json` to
+`6318b7dc500447628d4f4987c0a1685e36ff4b3f` and hashes of its four administrative
+files. Acquisition downloads only these administrative files from HF.
+
+Prepare a clean pinned GitHub checkout with complete `benchmark/` and
+`process-label/` trees, the license and the tool/evaluator modules used by the pilot.
+For an existing sparse checkout at the correct revision:
+
+```sh
+git -C /path/to/Cloud-OpsBench sparse-checkout add benchmark process-label
+.venv/bin/python tools/cloud_opsbench/fetch_hf_index.py --output /tmp/cloudops-hf-index
+.venv/bin/python tools/cloud_opsbench/reconcile_inventory.py \
+  --upstream-root /path/to/Cloud-OpsBench --hf-root /tmp/cloudops-hf-index \
+  --output /tmp/cloudops-reconciliation
+PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/build_native_dataset.py \
+  --upstream-root /path/to/Cloud-OpsBench --hf-root /tmp/cloudops-hf-index \
+  --version native-full-v1 --output datasets/cloud-opsbench/native-full-v1
+PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/check_native_release.py \
+  --dataset-root datasets/cloud-opsbench/native-full-v1
+```
+
+`--hf-root` selects the complete index and is mutually exclusive with `--case-list`.
+The reconciliation validates Git HEAD and clean status, three Git tree identities,
+exact incident and file inventories, release/system/category counts, metadata fields,
+all 25,596 native file hashes and sizes, license hash and all 754 oracle/label joins.
+It also verifies indexed golden trajectory paths against Git. The native trees total
+3,806,017,800 bytes. Reserve additional space for the checkout, Git object storage,
+staging and a second build when checking determinism.
+
+Full mode preserves the complete native trees, including the tracked
+`benchmark/boutique/performance/.DS_Store` sidecar outside incident directories.
+The adapter exposes each incident's `raw_data/` and `code/` through the existing
+public-context contract. Private metadata, caches, labels, index rows and provenance
+remain outside model evidence. Golden trajectory content is outside this release's
+payload and its content verification is explicitly marked unperformed.
+
+Before atomic publication, the builder validates all output hashes, HF hashes,
+instance bindings, oracle equality and public context loading for every incident.
+Provenance contains the exact HF administrative files, reconciliation report, ordered
+case list and hashes of builder/helper/configuration sources. These are additive
+private provenance artifacts. The native manifest stays at schema 2 and canonical
+framework artifact schemas retain their contracts. Rebuilding identical contents is
+a no-op; conflicting output is rejected. Build a second destination with the same
+version and compare `ctxbench.core.fingerprint.tree_digest` for repeatability.
+
+Pilot releases remain historical artifacts. The builder's own hash changes as its
+code evolves; reproducing their exact historical build provenance requires the
+historical builder commit. Regression tests compare their native file hashes and
+contracts and verify deterministic output from the current builder. Existing pilot
+verification and integration commands continue to use native-v2, while
+`check_native_release.py` validates the complete package.
+
+Small reconciliation tests run offline with synthetic Git/HF fixtures:
+
+```sh
+PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_cloud_opsbench_reconciliation.py
+```
+
+For actual native tools, scoring and MCP acceptance use the earlier commands with
+`CLOUD_OPSBENCH_UPSTREAM` explicit. Keep `CLOUD_OPSBENCH_DATASET` set to native-v2
+for the two-case pilot tests. Skips are incomplete acceptance. Full-release prompt
+profiling, raw/cache equivalence and process-metric validation remain subsequent
+milestones. No provider calls are needed for release construction or validation.
+
+
+Complete-release acceptance: 515 expanded offline regressions and 31 native
+CLI/MCP/scorer/smoke tests passed without failures or skips. The eight reconciliation
+fixture tests cover a stable report, duplicates, field/revision/hash mismatches,
+missing files, an oracle mismatch in an otherwise consistent synthetic distribution,
+sidecar preservation, deterministic rebuild and conflicting destination rejection.
+Two complete builds validated all 754 contexts in staging and produced identical
+`tree_digest` values:
+
+`2ef98e7e9e88baf7f5da3589f81dde30802131bb69f1f9b9e95b3451005fb861`
+
+The local release has 25,608 files including private provenance. Pilot digests remain
+native-v1 `8244e6829c24ae98057901188a49f8de1bc4e28ce8d340ef9f01795d92e35809`
+and native-v2 `f9903ad4049d5b8ef39fb7831fae96d6d8967095b72db301f4939768b10c895e`.
+Public API loading and equality of pilot evidence, parameters, instructions and
+oracles against the full release also passed. The release remains ignored by Git.

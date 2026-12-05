@@ -1,0 +1,11 @@
+{
+  "repository": "LLM4Ops/Cloud-OpsBench",
+  "revision": "6318b7dc500447628d4f4987c0a1685e36ff4b3f",
+  "distributionVersion": "v1.0.1",
+  "files": {
+    "README.md": "5bb3ee36ec8cc8391c689c05999207003b812b7a6cb2a60af8feb5651e85b674",
+    "index.jsonl": "4e18c8442eca0de672f333d4aa17662dea7e2066a4cca385b9d4d7fecd3e2573",
+    "manifest.json": "e6d5507dbafc4a19f2ce48d53273be1e2434cc5864347462d18ce5bea69a3207",
+    "release.json": "bc9828fe38b8eea9f07b8f94d1cdcbe2a33328fc574702533ba9f6b5c338803c"
+  }
+}

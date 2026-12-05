@@ -3,6 +3,7 @@
 Like test_cloud_opsbench.py, requires the explicit pinned upstream checkout.
 """
 from copy import deepcopy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -41,9 +42,21 @@ def test_native_release_rebuilds_and_retains_native_v1(native_v2, tmp_path):
     rebuilt = tmp_path / "rebuilt"
     command = [sys.executable, str(ROOT / "tools/cloud_opsbench/build_native_dataset.py"),
                "--upstream-root", str(native_v2._upstream_root), "--version", "native-v2", "--output", str(rebuilt)]
+    rebuilt_digest = None
+    frozen_provenance = json.loads((native_v2._root / 'provenance/build.json').read_text())
     for _ in range(2):
         subprocess.run(command, check=True, capture_output=True, text=True)
-        assert tree_digest(rebuilt) == tree_digest(native_v2._root)
+        current = json.loads((rebuilt / 'provenance/build.json').read_text())
+        # The current builder has its own digest. Historical native contents are exact.
+        assert current['files'] == frozen_provenance['files']
+        current.pop('builderSha256')
+        frozen = {k: v for k, v in frozen_provenance.items() if k != 'builderSha256'}
+        assert current == frozen
+        for relative, expected in frozen['files'].items():
+            assert hashlib.sha256((rebuilt / relative).read_bytes()).hexdigest() == expected
+        digest_now = tree_digest(rebuilt)
+        assert rebuilt_digest is None or digest_now == rebuilt_digest
+        rebuilt_digest = digest_now
     old = CloudOpsBenchDatasetAdapter(old_root)
     assert old.list_instance_ids() == native_v2.list_instance_ids()
     for identifier in old.list_instance_ids():
