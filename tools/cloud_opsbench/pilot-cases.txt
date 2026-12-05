@@ -1,0 +1,2 @@
+boutique/admission/1
+trainticket/service/25

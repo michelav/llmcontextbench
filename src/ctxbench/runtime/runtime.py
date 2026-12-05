@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from time import perf_counter
 from typing import Callable, Mapping
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from ctxbench.ai.cache import build_inline_prompt_cache_key
 from ctxbench.ai.engine import Engine
@@ -54,7 +55,7 @@ class ProvisioningRuntime:
         factories = {}
         operations = request.surface_spec.get("operations")
         if strategy == "local_function":
-            provider = self._capability("tool_provider", operations)
+            provider = self._capability("tool_provider", operations, instance_id=request.instance_id)
             interceptor = self._interceptors.get("local_function")
             factories[strategy] = lambda: _decorate_runtime(LocalFunctionRuntime(provider), interceptor)
         elif strategy == "local_mcp":
@@ -69,6 +70,11 @@ class ProvisioningRuntime:
                 **config,
                 "allowed_operations": operations if operations is not None else config.get("allowed_operations"),
             }
+            for key in ("url", "server_url"):
+                if isinstance(remote_config.get(key), str):
+                    remote_config[key] = _instance_url(remote_config[key], request.instance_id)
+            # Provider-native MCP consumes params instead of the runtime factory.
+            params["mcp_server"] = remote_config
             interceptor = self._interceptors.get("remote_mcp")
             factories[strategy] = lambda: _decorate_runtime(MCPRuntime.from_config(remote_config), interceptor)
 
@@ -97,17 +103,35 @@ class ProvisioningRuntime:
         return ExecutionResult(ai_result=result, started_at=started_at, finished_at=utc_now_iso(),
                                duration_ms=max(0, int((self._monotonic() - start) * 1000)))
 
-    def _capability(self, name: str, operations):
+    def _capability(self, name: str, operations, *, instance_id: str | None = None):
         method = getattr(self._context_source, name, None)
         if method is None:
             raise CapabilityUnavailableError(f"Dataset requires {name} capability")
         # Signature inspection avoids hiding a TypeError raised inside an adapter.
         from inspect import signature
-        kwargs = {"allowed_operations": operations} if "allowed_operations" in signature(method).parameters else {}
+        parameters = signature(method).parameters
+        kwargs = {"allowed_operations": operations} if "allowed_operations" in parameters else {}
+        if instance_id is not None and "instance_id" in parameters:
+            kwargs["instance_id"] = instance_id
         value = method(**kwargs)
         if value is None:
             raise CapabilityUnavailableError(f"Dataset requires {name} capability")
         return value
+
+
+def _instance_url(url: str, instance_id: str) -> str:
+    marker = "{instance_id}"
+    if marker not in url:
+        return url
+    parts = urlsplit(url)
+    segments = parts.path.split("/")
+    if (marker in parts.netloc or marker in parts.query or marker in parts.fragment
+            or any(marker in segment and segment != marker for segment in segments)):
+        raise ValueError("MCP {instance_id} must occupy a complete URL path segment")
+    if not instance_id or instance_id in {".", ".."}:
+        raise ValueError("MCP instance_id must identify a nonempty, non-dot path segment")
+    path = "/".join(quote(instance_id, safe="") if segment == marker else segment for segment in segments)
+    return urlunsplit(parts._replace(path=path))
 
 
 def _context_to_text(content: object) -> str:
