@@ -1001,184 +1001,175 @@ WP8 validation at implementation close: `pytest -q` passed (436 tests); `git dif
 syntax compilation, schema/example validation, and import smoke checks passed. These results do not
 cover the post-WP8 work packages below.
 
-## Post-WP8 work packages: adaptive experiment support
+## Post-WP8 work packages: generic adaptive foundations first
 
-These work packages follow the use-case assessment in
-[`usecases.md`](usecases.md). They extend current versioned workflows; they do not restore the
-retired Study workflow or introduce a generic `Study` domain model. Workload shapes, policy arms,
-seeds, and statistical comparisons remain experiment-protocol concerns. Shared services own
-invocation, measurement, and resource primitives; benchmark and adaptive workflows own their
-respective control semantics.
+These packages follow the assessment in [`usecases.md`](usecases.md). They extend the existing
+versioned benchmark/adaptive workflows without restoring the retired Study workflow or introducing
+a generic `Study` entity. Shared interfaces and services come before experiment-specific drivers.
+Dataset-specific logic remains in adapters; workload shapes, seeds, and policy-arm matrices remain
+in experiment definitions or research tooling.
 
-### WP9 — Reproducible adaptive experiment driver (external research tooling)
+### WP9 — Online signal and quality-assessor integration
 
-**Priority:** can start now; no core runtime refactor required.
+**Priority:** first implementation package; required when semantic quality can affect adaptive
+routing.
 
-**Scope:** automate finite, serial adaptive experiment matrices such as the three-workload,
-three-policy comparison. The driver generates version-3 adaptive definitions and invokes the
-existing CLI. It does not own model invocation, retries, decisions, or canonical attempt records.
-
-**Likely location:** `tools/research/` or a separate research-tools repository; do not add this
-orchestration to `ctxbench.execution` or `ctxbench.adaptive`.
-
-**Tasks:** accept named workloads, policy arms, seeds/repetitions, candidate IDs, and SLO settings;
-produce fixed request orders with unique request IDs; encode context-size groups through declared
-feature schemas rather than RepoQA-specific `sizeBin`; invoke `plan`, `execute`, `status`, and
-`metrics`; label each run with workload, policy, seed, and calibration source; combine request and
-attempt rows without merging their denominators. Mark synthetic, trace-derived, and live workloads
-distinctly.
-
-**Acceptance gate:** identical frozen request identities/order are used across comparable arms;
-the same seed recreates the same generated workload; every arm gets a fresh output directory;
-interrupted runs can resume through the CLI; all attempts and costs remain represented; combined
-outputs preserve per-run provenance and request-versus-attempt units. The tool makes no provider
-calls except through an explicitly invoked `execute` command.
-
-### WP10 — Online quality assessor activation
-
-**Priority:** required when semantic quality is an adaptive SLO.
-
-**Scope:** complete the existing `SignalCapability`, `OnlineQualityAssessor`,
-`QualityObservation`, and `quality_slos` path. Do not create a second capability registry.
+**Scope:** complete the existing `SignalCapability`, `OnlineQualityAssessor`, `QualityObservation`,
+and `quality_slos` path. Reuse the current dataset capability contract; do not create another
+capability registry.
 
 **Likely files:** `dataset/capabilities.py`, dataset adapter registration, `adaptive/sensors.py`,
-`adaptive/workflow.py`, `commands/execute.py`, adaptive definition schema, artifacts, and tests.
+`adaptive/workflow.py`, `commands/execute.py`, adaptive definition schema/artifacts, and tests.
 
-**Tasks:** resolve an assessor implementation from a declared capability; validate its metric,
-class, provenance, value scale, reference-data use, and cost; invoke it after each candidate result
-and before the next decision; persist the observation with the attempt/request records; replay that
-observation during recovery without calling the assessor twice. Keep online assessor cost separate
-from generation and offline evaluation costs. Unavailable or failed assessment cannot satisfy an
-SLO. Offline ground-truth evaluations remain outside active Knowledge unless a separate,
-disjoint calibration contract permits them as frozen priors.
+**Tasks:** define generic assessor resolution from declared capabilities; validate metric, sensor
+class, provenance, scale, reference-data use, and cost; run assessment after an invocation and
+before the next adaptive decision; persist the result with canonical attempt/request records; replay
+saved signals during recovery without assessing twice. Keep assessor cost separate from generation
+and offline evaluation. Missing or failed quality assessment must leave the SLO unsatisfied or
+unknown, never satisfied. Offline evaluation stays outside active Knowledge.
 
-**Acceptance gate:** CLI execution can select a declared provider-free assessor; supported and
-unavailable signals have explicit behavior; assessor errors and costs are recorded; quality SLO
-violations cause the declared fallback/exhaustion behavior; resume/replay does not repeat
-assessment; tests prove no post-run evaluation leaks into decisions.
+**Acceptance gate:** CLI execution can select a declared provider-free assessor; quality values and
+unavailable/error states retain provenance and cost; quality SLO misses trigger the declared
+fallback/exhaustion behavior; resume does not repeat assessment; tests prove future records and
+post-run evaluations cannot affect decisions. No real-provider assessor is required by default
+tests.
 
-### WP11 — Calibration artifact handoff between runs
+### WP10 — Calibration artifact handoff between runs
 
-**Priority:** required when “past runs” means prior episodes, not earlier requests in the same
+**Priority:** required if “past runs” means prior episodes rather than earlier requests in the same
 episode.
 
-**Scope:** make the existing versioned `CalibrationArtifact` practical to create and consume.
-The active adaptive plan remains frozen; imported Knowledge is a declared prior, not a mutable
-shared database.
+**Scope:** make the current versioned `CalibrationArtifact` practical to produce and consume. A
+new plan receives a frozen prior; it does not attach to a mutable shared Knowledge database.
 
 **Likely files:** `adaptive/calibration_contract.py`, `adaptive/estimator.py`,
 `adaptive/artifacts.py`, a calibration projection/command, and adaptive plan validation.
 
-**Tasks:** derive calibration estimates from canonical request/attempt records; record source run
-and artifact fingerprints, dataset/version, candidate-catalog fingerprint, feature-schema and
-estimator versions, source request IDs, and metric provenance; expose a documented file-based
-handoff into a new adaptive plan. Validate compatibility and source/active request disjointness.
-Do not carry arbitrary controller state or silently pool incompatible runs.
+**Tasks:** derive estimates from canonical request/attempt records; record source run/artifact
+fingerprints, dataset/version, candidate-catalog fingerprint, feature-schema and estimator versions,
+source request IDs, and metric provenance; expose file-based handoff into a new adaptive plan;
+validate compatibility and source/active request disjointness. Do not pool incompatible runs or
+carry arbitrary controller state. Existing performance estimates are not semantic-quality priors.
 
-**Acceptance gate:** calibration rebuilds from artifacts without provider calls; incompatible
-dataset, candidate, feature, or estimator contracts fail clearly; active request overlap is
-rejected; estimates retain provenance and unavailable values; a new run records the exact frozen
-calibration input it used.
+**Acceptance gate:** calibration rebuilds without provider calls; incompatible contracts and
+overlapping request IDs fail clearly; unavailable estimates retain provenance; a new plan records
+the exact frozen calibration input used. Quality calibration requires a separately designed,
+leakage-safe extension.
 
-### WP12 — Windowed SLO definitions and evaluation
+### WP11 — Windowed SLO definitions and evaluation
 
-**Priority:** required only for rolling p95, availability, or other aggregate SLO targets. Existing
-per-request latency/token limits do not require this WP.
+**Priority:** required only for rolling p95, availability, or other aggregate SLO objectives.
+Existing per-request latency/token limits remain usable without this package.
 
-**Scope:** define generic SLO semantics and evaluate them in the adaptive workflow. Keep metric
-collection in infrastructure and policy reactions in Analyze/Plan.
+**Scope:** add generic SLO semantics and evaluate them in the adaptive workflow. Infrastructure
+collects observations; the workflow analyzes SLO state and decides what to do.
 
-**Likely interfaces:** a versioned `SLODefinition` (metric, unit, scope/window, aggregation,
-threshold, missing-data rule), an SLO evaluator over provenance-bearing observations, and adaptive
+**Likely interfaces:** versioned `SLODefinition` (metric, unit, scope/window, aggregation,
+threshold, missing-data rule), evaluator over provenance-bearing observations, and adaptive
 monitor/analyze state plus request-level analysis projections.
 
-**Tasks:** distinguish per-request limits from rolling-window and episode objectives; define which
-failures/rejections enter each denominator; define evaluation timing and missing/stale evidence
-behavior; calculate and persist SLO state without turning unavailable values into zero. Keep
-per-request operational signals separate from post-run quality aggregation.
+**Tasks:** distinguish per-request, rolling-window, and episode objectives; specify failure and
+rejection denominators, evaluation timing, and missing/stale evidence behavior; persist replayable
+SLO state without coercing unavailable measurements to zero. Keep operational SLO evaluation apart
+from post-run quality aggregates.
 
-**Acceptance gate:** window boundaries are deterministic and replayable; unavailable measurements
-remain unavailable; failure and rejection denominators are explicit; reports identify per-request
-versus window/episode SLO results; replay yields the same SLO state from the same observation
-prefix.
+**Acceptance gate:** window boundaries replay deterministically; missing evidence remains
+unavailable; denominators are explicit; reports distinguish per-request from window/episode SLOs;
+replaying an observation prefix reproduces the same SLO state.
 
-### WP13 — Shared resource accounting and renewable budgets
+### WP12 — Shared resource accounting and renewable budgets
 
-**Priority:** required only for shared or renewable budget constraints; useful before concurrency.
+**Priority:** required only when experiments claim shared or renewable budgets; implement before
+concurrent budget admission.
 
-**Scope:** provide generic accounting and admission primitives. The adaptive workflow decides what
-to do when admission is denied; the execution service does not own policy.
+**Scope:** provide generic accounting/admission primitives. Adaptive workflow policy decides how to
+respond to admission results; the execution service continues to own invocation attempts only.
 
-**Likely interfaces:** typed resource dimensions and a concurrency-safe budget account/reservation
-service, with resource observations carrying units, scope, window, and provenance.
+**Likely interfaces:** typed resource dimensions and a concurrency-safe budget reservation/account
+service. Observations declare unit, scope, window, and provenance.
 
-**Tasks:** define budget scope (workflow, model/provider, or another declared resource), renewal
-clock, reservations, reconciliation, and unknown-consumption behavior. Record estimated admission
-separately from actual reported/measured consumption. Keep monetary cost, token usage, provider
-TPM/RPM limits, and application budgets distinct; never infer opaque provider quotas from tokens.
+**Tasks:** define budget scope, renewal clock, reservations, reconciliation, and unknown-consumption
+behavior. Separate estimated admission from actual reported/measured usage. Keep monetary cost,
+token usage, provider TPM/RPM, and application budgets distinct; never infer opaque provider quotas
+from token counts.
 
-**Acceptance gate:** renewal and reservation replay deterministically; unavailable usage remains
-unknown; reconciliation records over/under-reservation; concurrent reservations cannot overspend
-through races; rejected requests and uncertain attempts have explicit budget treatment; provider
-rate controls remain separately observable.
+**Acceptance gate:** renewal and reservation replay deterministically; unknown usage remains
+unknown; reconciliation records under/over-reservation; concurrent reservations cannot overspend;
+rejected requests and uncertain attempts have explicit budget treatment; provider rate controls stay
+separately observable.
 
-### WP14 — Scheduled and concurrent workload execution
+### WP13 — Scheduled and concurrent workload execution
 
-**Priority:** conditional; only needed if UC-03/UC-05 require temporal arrivals, queueing, or
-concurrency. It is not required for finite ordered workload patterns.
+**Priority:** conditional; only required if UC-03/UC-05 need temporal arrivals, queues, or
+concurrency. Finite ordered workloads do not require it.
 
-**Scope:** introduce arrival scheduling above the single-invocation `TrialExecutionService`.
-Arrival and workload definitions belong to the workload workflow contract; the execution service
-continues to own one durable invocation at a time.
+**Scope:** add workload scheduling above the single-invocation `TrialExecutionService`. Workload
+and arrival definitions belong to the workload contract; the execution service remains invocation
+focused.
 
-**Dependencies:** decide UC-03/UC-05 arrival and queue semantics first; complete WP13 before
-claiming concurrency-safe renewable budget admission.
+**Dependencies:** decide arrival/queue semantics first; complete WP12 before claiming safe
+concurrent renewable-budget admission.
 
 **Tasks:** define open-loop versus completion-driven arrivals, timestamp/interarrival semantics,
 deterministic seeds, queue/admission behavior, maximum concurrency, and session reuse. Record
-arrival, admission, dispatch, invocation start, and completion separately. Specify the causal view
-available to each concurrent adaptive decision: only observations completed before its declared
-decision cutoff may affect it. Keep synthetic and trace-derived workloads distinguishable.
+arrival, admission, dispatch, invocation start, and completion separately. Define the causal cutoff
+for each concurrent decision: only observations completed before that cutoff may influence it.
+Distinguish synthetic from trace-derived workloads.
 
-**Acceptance gate:** the same arrivals are replayed across policy arms independent of completion
+**Acceptance gate:** comparable policy arms replay identical arrivals independent of completion
 speed; queue delay is separated from invocation duration and included in end-to-end latency as
-declared; concurrent recovery and budget accounting are race-safe; no decision reads future
-workload or completion records; serial workflow behavior remains unchanged.
+declared; recovery/accounting are race-safe; no decision sees future workload/completion records;
+serial execution behavior remains unchanged.
 
-### WP15 — Pluggable adaptive controller contract
+### WP14 — Pluggable adaptive controller contract
 
-**Priority:** conditional; required only if the product must support controller algorithms beyond
-the built-in selector.
+**Priority:** conditional; required only if the product must support algorithms beyond the current
+built-in selector.
 
-**Scope:** separate a controller decision interface from MAPE-K orchestration and execution.
+**Scope:** separate controller decisions from MAPE-K orchestration and execution.
 
-**Tasks:** define a versioned decision input containing the frozen request features, eligible
-candidates, SLO state, Knowledge snapshot, and causal observation prefix; require a decision output
-to select an eligible candidate or explicitly abstain, with reason and policy/version identity.
-The workflow validates and persists decisions; the controller cannot own execution retries,
-artifact writes, or future-record access. Keep static inline/MCP arms expressible without a custom
-controller.
+**Tasks:** define a versioned decision input containing request features, eligible candidates, SLO
+state, Knowledge snapshot, and causal observation prefix. A controller returns an eligible
+candidate or abstains, with reason and policy/version identity. The workflow validates and persists
+the decision; controllers cannot own retries, artifact writes, or future-record access. Static
+inline/MCP policies need no plug-in.
 
-**Acceptance gate:** at least two provider-free controller implementations use the same workflow
-and execution service; invalid/ineligible choices fail before invocation; replay is deterministic
-for a fixed input snapshot; policy identity and decision rationale are persisted; prefix-causality
-tests isolate future records.
+**Acceptance gate:** two provider-free controllers use the same workflow and execution service;
+ineligible choices fail before invocation; replay is deterministic for fixed inputs; policy identity
+and rationale are persisted; causality tests isolate future records.
 
-### Recommended order and scope gates
+### WP15 — Reproducible adaptive experiment driver (external research tooling)
 
-1. Start WP9 for the current finite three-workload comparison; it provides immediate reproducibility
-   without changing core execution.
-2. Implement WP10 if quality must affect routing. Implement WP11 if later episodes must start from
-   prior-run measurements; these can proceed independently. Current calibration performance
-   estimates are not quality priors; adding quality values requires a separate leakage-safe schema.
-3. Implement WP12 before making rolling p95/availability SLO claims.
-4. Implement WP13 before renewable-budget claims, and before WP14 if those budgets must be safe
-   under concurrency.
-5. Implement WP14 only if temporal arrivals, queues, or concurrency are part of the research
-   question. Its semantics must be decided before implementation because they change latency and
-   causal-history interpretation.
-6. Implement WP15 only if algorithm substitution is a product requirement. A research script can
-   compare existing policy arms without a generic controller plug-in framework.
+**Priority:** after the generic plan, signal, calibration, and metrics contracts stabilize.
 
-Each WP requires its own scope approval and acceptance report before the next WP begins. No real
-provider execution is part of its default test suite.
+**Scope:** automate finite serial experiment matrices such as the three-workload/three-policy
+comparison. The driver generates adaptive definitions and invokes the CLI; it does not own
+execution, decisions, retries, or canonical records.
+
+**Likely location:** `tools/research/` or a separate research-tools repository, never
+`ctxbench.execution` or `ctxbench.adaptive`.
+
+**Tasks:** accept named workloads, policy arms, seeds/repetitions, candidate IDs, and SLO settings;
+generate fixed request orders with unique request IDs; encode context-size groups through declared
+feature schemas; invoke `plan`, `execute`, `status`, and `metrics`; label runs with workload, policy,
+seed, and calibration source; combine request and attempt rows without merging denominators.
+Identify synthetic, trace-derived, and live workloads distinctly.
+
+**Acceptance gate:** equivalent arms receive identical frozen requests/order; seeds reproduce
+orders; every arm uses a fresh output directory; interrupted runs resume through the CLI; all
+attempts and costs remain represented; combined reports preserve provenance and request/attempt
+units. Provider calls occur only through an explicitly invoked `execute` command.
+
+### Implementation order and gates
+
+1. Start with WP9: it completes an existing generic signal interface and makes semantic quality
+   SLOs usable through the supported CLI.
+2. Do WP10 for cross-episode learning. Do WP11 only when rolling/windowed SLO claims are needed.
+3. Do WP12 when renewable budgets are part of the experiment; do WP13 only when timed arrivals or
+   concurrency are required.
+4. Do WP14 only if interchangeable controller algorithms are a product requirement.
+5. Build WP15 after the reusable services and workflow contracts are stable. It can then drive the
+   target experiment without duplicating execution, monitoring, or policy logic.
+
+Each WP has a separate acceptance report and approval gate before the next begins. Tests remain
+provider-free by default; no real-provider execution is part of these packages' default suites.
