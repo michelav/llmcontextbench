@@ -20,7 +20,14 @@ class InlineStrategy(StrategyAdapter):
     def execute(self, model: ModelAdapter, request: AIRequest, trace: TraceCollector) -> AIResult:
         with trace.span("strategy.inline.execute", "strategy.inline.execute"):
             trace.record_steps(1)
+            dataset_instructions = request.metadata.get("dataset_instructions")
+            instructions_block = (
+                f"# Dataset Instructions\n{dataset_instructions}\n\n"
+                if isinstance(dataset_instructions, str) and dataset_instructions.strip()
+                else ""
+            )
             prompt = (
+                f"{instructions_block}"
                 f"# Context:\n{request.context}\n\n"
                 f"# Task:\n{request.question}\n"
             )

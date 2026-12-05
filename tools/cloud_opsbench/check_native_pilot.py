@@ -7,6 +7,7 @@ import tempfile
 
 from ctxbench.adapters.cloud_opsbench import CloudOpsBenchDatasetAdapter
 from ctxbench.dataset.package import DatasetPackage
+from ctxbench.dataset.provider import LocalDatasetPackage
 from ctxbench.runtime.runtime import _context_to_text
 from build_dataset import digest
 
@@ -16,6 +17,14 @@ def check(root: Path) -> None:
     assert isinstance(package, DatasetPackage)
     assert not (root / 'context').exists()
     manifest = json.loads((root / 'cloudopsbench.manifest.json').read_text())
+    if manifest['schemaVersion'] == 2:
+        generic = LocalDatasetPackage.from_dataset(package.dataset_paths)
+        assert generic.list_task_ids() == package.list_task_ids()
+        assert generic.list_instance_ids() == package.list_instance_ids()
+        for task_id in package.list_task_ids():
+            assert generic.get_task(task_id) == package.get_task(task_id)
+            for identifier in package.list_instance_ids():
+                assert generic.get_task_instance(identifier, task_id) == package.get_task_instance(identifier, task_id)
     hashes = json.loads((root / 'provenance/build.json').read_text())['files']
     for name, expected in hashes.items():
         assert digest(root / name) == expected

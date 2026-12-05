@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 3,
+  "kind": "benchmark",
+  "id": "cloud-opsbench-native-pilot",
+  "dataset": {
+    "id": "ctxbench/cloud-opsbench",
+    "version": "native-v2",
+    "root": "../../../datasets/cloud-opsbench/native-v2"
+  },
+  "models": {
+    "mock": {
+      "provider": "mock",
+      "name": "mock",
+      "modelParams": {}
+    }
+  },
+  "surfaces": {
+    "full": {
+      "type": "full_context"
+    },
+    "diagnostic": {
+      "type": "operations",
+      "operations": [
+        "GetAlerts",
+        "GetResources",
+        "DescribeResource",
+        "GetAppYAML",
+        "GetRecentLogs",
+        "GetErrorLogs",
+        "CheckServiceConnectivity",
+        "GetServiceDependencies",
+        "GetClusterConfiguration",
+        "CheckNodeServiceStatus"
+      ]
+    }
+  },
+  "configurations": {
+    "inline": {
+      "strategy": "inline",
+      "representation": "json",
+      "surface": "full"
+    },
+    "local": {
+      "strategy": "local_function",
+      "representation": "json",
+      "surface": "diagnostic"
+    },
+    "remote": {
+      "strategy": "remote_mcp",
+      "representation": "json",
+      "surface": "diagnostic"
+    }
+  },
+  "scope": {
+    "tasks": [
+      "diagnose_root_cause"
+    ],
+    "instances": [
+      "incident-5614b9f9069fe37984dbc2ec1f62cf8f2c6ec4ad3ef32be59fe3234661265950",
+      "incident-072067e22c08a34c2c4b9119d7f45e0234a1f5e0e4f06df29223673b47b5215a"
+    ]
+  },
+  "candidates": [
+    [
+      "mock",
+      "inline"
+    ],
+    [
+      "mock",
+      "local"
+    ],
+    [
+      "mock",
+      "remote"
+    ]
+  ],
+  "execution": {
+    "options": {
+      "max_steps": 3,
+      "mcp_server": {
+        "transport": "streamable_http",
+        "server_url": "http://127.0.0.1:8000/incidents/{instance_id}/mcp",
+        "server_label": "cloud-opsbench"
+      }
+    }
+  },
+  "evaluation": {
+    "enabled": false,
+    "judges": []
+  }
+}

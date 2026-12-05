@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, is_dataclass
+from inspect import Parameter, signature
 from typing import Any
 
 from ctxbench.dataset.capabilities import (
@@ -95,7 +96,12 @@ def validate_package(package: DatasetPackage) -> DatasetCapabilityReport:
             citation_url=None,
         ),
     )
-    contributed_tools = _safe_call(package, "tool_provider", None)
+    tool_factory = getattr(package, "tool_provider", None)
+    instance_parameter = signature(tool_factory).parameters.get("instance_id") if callable(tool_factory) else None
+    # An incident-scoped factory cannot supply a package-wide service. Discovery
+    # inspects its declaration; planning/runtime validate the selected incidents.
+    scoped_tools = instance_parameter is not None and instance_parameter.default is Parameter.empty
+    contributed_tools = None if scoped_tools else _safe_call(package, "tool_provider", None)
     evaluation_helpers = _safe_call(package, "evaluation_helpers", None)
     raw_descriptors = _safe_call(package, "strategy_descriptors", None) or []
     request_feature_schema = _safe_call(package, "request_feature_schema", None)

@@ -36,6 +36,7 @@ def build(source: Path, output: Path, version: str, case_list: Path) -> None:
         root = Path(temporary) / 'release'
         root.mkdir()
         instances = []
+        task_instances = []
         for key in cases:
             if f'benchmark/{key}/metadata.json' not in metadata_hashes:
                 raise ValueError(f'Unknown case: {key}')
@@ -47,11 +48,24 @@ def build(source: Path, output: Path, version: str, case_list: Path) -> None:
                 if directory == 'process-label' and not (native / 'milestone.json').is_file():
                     raise FileNotFoundError(f'Missing process label for {key}')
                 shutil.copytree(native, root / directory / key)
-            instances.append({'instanceId': 'incident-' + hashlib.sha256(key.encode()).hexdigest(), 'caseKey': key})
+            identifier = 'incident-' + hashlib.sha256(key.encode()).hexdigest()
+            instances.append({'instanceId': identifier, 'caseKey': key})
+            metadata = json.loads((source / 'benchmark' / key / 'metadata.json').read_text())
+            task_instances.append({'instanceId': identifier, 'tasks': [{
+                'id': 'diagnose_root_cause', 'parameters': {
+                    'query': metadata['query'], 'namespace': metadata['namespace']}}]})
         shutil.copyfile(source / 'LICENSE', root / 'LICENSE.upstream')
-        write_json(root / 'ctxbench.dataset.json', {'id': pin['datasetId'], 'datasetVersion': version, 'manifestSchemaVersion': 1})
+        write_json(root / 'tasks.json', {
+            'datasetId': pin['datasetId'], 'version': version, 'domain': 'cloud-operations',
+            'tasks': [{'id': 'diagnose_root_cause',
+                'statement': 'Diagnose the incident in namespace {namespace}: {query}',
+                'tags': ['cloud-opsbench', 'rca'], 'contextBlocks': [],
+                'validation': {'type': 'cloud-opsbench-scorer'}}]})
+        write_json(root / 'tasks.instance.json', {
+            'datasetId': pin['datasetId'], 'version': version, 'instances': task_instances})
+        write_json(root / 'ctxbench.dataset.json', {'id': pin['datasetId'], 'datasetVersion': version, 'manifestSchemaVersion': 2})
         write_json(root / 'cloudopsbench.manifest.json', {
-            'schemaVersion': 1, 'datasetVersion': version, 'upstream': pin,
+            'schemaVersion': 2, 'datasetVersion': version, 'upstream': pin,
             'vocabularySource': {'metadataCount': len(metadata_paths), 'fileHashes': metadata_hashes},
             'rootCauseVocabulary': sorted(vocabulary), 'instances': instances})
         write_json(root / 'provenance/build.json', {'builderSha256': digest(Path(__file__)),

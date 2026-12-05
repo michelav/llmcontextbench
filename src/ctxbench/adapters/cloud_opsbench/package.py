@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 
 from ctxbench.benchmark.models import ExperimentDataset
+from ctxbench.benchmark.surfaces import ResolvedSurface, SurfaceSpec
 from ctxbench.dataset.errors import UnsupportedRepresentationError
 from ctxbench.dataset.payloads import ContextPayload, EvidencePayload
 from ctxbench.dataset.provider import LocalDatasetPackage
 from ctxbench.dataset.tasks import TaskDataset, TaskInstanceDataset
+from ctxbench.dataset.validation import validate_package
 
 TASK_ID = "diagnose_root_cause"
 
@@ -19,7 +22,7 @@ class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
         self._root = Path(dataset_root).resolve()
         self._upstream_root = Path(upstream_root).resolve() if upstream_root is not None else None
         self._manifest = json.loads((self._root / "cloudopsbench.manifest.json").read_text())
-        if self._manifest.get("schemaVersion") != 1:
+        if self._manifest.get("schemaVersion") not in {1, 2}:
             raise ValueError("Unsupported Cloud-OpsBench manifest schema")
         self.dataset_paths = ExperimentDataset(
             root=str(self._root), id="ctxbench/cloud-opsbench", version=self._manifest["datasetVersion"]
@@ -40,13 +43,28 @@ class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
             self._cases[identifier] = case
             rows.append({"instanceId": identifier, "tasks": [{"id": TASK_ID, "parameters": {
                 "query": metadata["query"], "namespace": metadata["namespace"]}}]})
-        self._tasks = TaskDataset.model_validate({
+        legacy_tasks = TaskDataset.model_validate({
             "datasetId": "ctxbench/cloud-opsbench", "version": self._manifest["datasetVersion"],
             "domain": "cloud-operations", "tasks": [{"id": TASK_ID,
                 "statement": "Diagnose the incident in namespace {namespace}: {query}",
                 "tags": ["cloud-opsbench", "rca"], "contextBlocks": [],
                 "validation": {"type": "cloud-opsbench-scorer"}}]})
-        self._task_instances = TaskInstanceDataset.model_validate({"instances": rows})
+        if self._manifest["schemaVersion"] == 1:
+            # Historical native-v1 releases had no task files. Keep them readable
+            # for reproduction; new releases always use the conventional loader.
+            self._tasks = legacy_tasks
+            self._task_instances = TaskInstanceDataset.model_validate({"instances": rows})
+        else:
+            super().__init__(self.dataset_paths)
+            task_file = self._root / "tasks.instance.json"
+            if not task_file.is_file():
+                raise FileNotFoundError(f"Missing task bindings: {task_file}")
+            if self._tasks != legacy_tasks:
+                raise ValueError("Cloud-OpsBench tasks differ from the native task contract")
+            expected = TaskInstanceDataset.model_validate({
+                "datasetId": self.identity(), "version": self._manifest["datasetVersion"], "instances": rows})
+            if self._task_instances != expected:
+                raise ValueError("Cloud-OpsBench task bindings differ from native metadata")
 
     def _native_path(self, directory: str, case_key: str) -> Path:
         parts = case_key.split("/")
@@ -122,6 +140,34 @@ class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
             raise ValueError("Dataset and tool implementation revisions differ")
         return CloudOpsToolService(case=case, upstream_root=self._upstream_root,
                                    allowed_operations=allowed_operations)
+
+    def resolve_surface(self, surface: SurfaceSpec) -> ResolvedSurface:
+        if surface.type == "full_context":
+            return ResolvedSurface(surface)
+        # Validate against the pinned catalogs without merging their schemas or
+        # exposing one incident's tools in another incident's investigation.
+        known = set()
+        for instance_id in self.list_instance_ids():
+            service = self.tool_provider(instance_id=instance_id)
+            try:
+                known.update(spec.name for spec in service.list_tools())
+            finally:
+                service.close()
+        unknown = set(surface.operations) - known
+        if unknown:
+            raise ValueError(f"Unknown Cloud-OpsBench operations: {', '.join(sorted(unknown))}")
+        return ResolvedSurface(surface, tuple(surface.operations))
+
+    def capability_report(self):
+        report = validate_package(self)
+        report.materialized_path = str(self._root)
+        report.resolved_revision = self._manifest["upstream"]["revision"]
+        provenance = self._root / "provenance/build.json"
+        if provenance.is_file():
+            report.content_hash = "sha256:" + hashlib.sha256(provenance.read_bytes()).hexdigest()
+        report.optional_capabilities["tool_provider"] = self._upstream_root is not None
+        report.optional_capabilities["mcp_server"] = False
+        return report
 
     def request_features(self, instance_id: str, task_id: str) -> dict[str, object]:
         self._case(instance_id, task_id)

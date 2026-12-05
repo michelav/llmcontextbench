@@ -1,6 +1,8 @@
 # Cloud-OpsBench offline pilot
 
-This tool builds a data package through offline preparation. Framework integration is pending maintainer decisions. No model API calls or dependency installation are needed for the default build and byte profile.
+These tools prepare reproducible offline data packages. The current pilot is `native-v2`: conventional task files, native evidence, CLI discovery, operation surfaces and adaptive planning are integrated. Scorer registration and provider-backed studies remain pending. No model API calls or dependency installation are needed for building or planning.
+
+See [native-v2 CLI integration](#native-v2-cli-integration) for current commands. The `pilot-v1` and `native-v1` instructions below describe preserved historical releases.
 
 ## Reproduce the pilot
 
@@ -41,14 +43,14 @@ The pinned revision is `0a9faaa95371e5272c936908010bf257e455d776`.
 
 These are two individual cases, not estimates of system-wide sizes. Payload delimiters are included. Full chat overhead, task text and answer reservation are excluded. The first case includes source files as well as raw telemetry. The second has raw telemetry. The check verifies hashes, byte-for-byte decoded source retention, deterministic rebuilding, generic block loading, and the native evaluator's correct top-1 and wrong-top-1/correct-top-2 outcomes. It does not establish trajectory-metric parity or tool/MCP parity.
 
-## Integration decisions required
+## Integration boundaries
 
-- CLI discovery currently initializes only Lattes and RepoQA in `src/ctxbench/adapters/registry.py`. New package registration requires a maintainer decision.
-- Option 3 now propagates the incident ID to opt-in tool factories and resolves remote URL templates per request. Direct adapter and service use is available as described below. CLI discovery is still separate.
+- CLI registration, operation surfaces and adaptive planning are implemented with maintainer approval for `native-v2`, as described below.
+- Option 3 propagates the incident ID to opt-in tool factories and resolves remote URL templates per request. Direct adapter and service use is available as described below.
 - `src/ctxbench/phases/evaluation.py` accepts validators from the default registry. The upstream scorer is not registered there. The pilot calls upstream outcome scoring offline only.
 - The framework has context-overflow classification, but the proposed preflight and recording semantics require compatibility validation. The byte profile alone is not an overflow signal.
 
-Report these points for Michel's approval before any adjustment. Remaining independent work includes HF inventory reconciliation, full-release generation, actual rendered prompt profiling per model, cache-only evidence auditing, and native trajectory-score fixtures. The cropped representation belongs to a later phase.
+Further framework adjustments require Michel's approval. Remaining work includes HF inventory reconciliation, full-release generation, actual rendered prompt profiling per model, cache-only evidence auditing, and native trajectory-score fixtures. The cropped representation belongs to a later phase.
 
 ## Native adapter milestone, 2026-12-05
 
@@ -81,7 +83,7 @@ Native verification checks both systems, output hashes, equality with each publi
 
 ## Option 3 runtime and multi-incident MCP
 
-The sole shared-framework modification is in `src/ctxbench/runtime/runtime.py`. Local tool factories that explicitly declare `instance_id` receive the request's value. Existing factory signatures continue to work. Remote settings accept `{instance_id}` as a complete URL path segment in either `url` or `server_url`. The runtime percent-encodes the ID, resolves a request-local copy and supplies it to both the client runtime factory and provider-native MCP parameters. Static endpoints and caller configuration are preserved. No public artifact schema has changed.
+The Option 3 shared-framework modification is in `src/ctxbench/runtime/runtime.py`. Local tool factories that explicitly declare `instance_id` receive the request's value. Existing factory signatures continue to work. Remote settings accept `{instance_id}` as a complete URL path segment in either `url` or `server_url`. The runtime percent-encodes the ID, resolves a request-local copy and supplies it to both the client runtime factory and provider-native MCP parameters. Static endpoints and caller configuration are preserved. No public artifact schema has changed.
 
 For local tools, construct the adapter with an explicit upstream checkout and let the runtime pass the ID. Direct use is also possible:
 
@@ -137,3 +139,92 @@ PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/check_native_pilot.py \
 The 2026-12-05 baseline had 102 passes. After Option 3, that suite and the additional runtime/AI/adaptive-contract suites had 186 passes. The eight native integration tests passed with the pinned checkout, and native verification passed for both systems. There were no failed or skipped tests in these acceptance runs. The sandbox prevented thread-to-event-loop wakeups, also reproduced without MCP using `asyncio.to_thread`; the HTTP integration acceptance was run outside the sandbox in the same Python environment. No dependency installation or paid provider calls were performed.
 
 Remaining work includes CLI/operation-surface discovery, scorer registration, HF reconciliation, full-release generation/profiling, raw/cache information auditing and official trajectory-metric validation. Those milestones are not claimed by this acceptance. Framework changes beyond Option 3 still require Michel's approval.
+
+## Native-v2 CLI integration
+
+Approved continuation on 2026-12-05. The native builder now publishes `tasks.json` and `tasks.instance.json` alongside the unchanged native benchmark/process-label layout. The private Cloud-OpsBench manifest advances to schema 2; canonical framework artifact schemas remain unchanged. The historical `native-v1` release and its schema-1 in-memory task loading remain available for direct reproduction. New schema-2 releases require both task files and reject task definitions or bindings inconsistent with native metadata.
+
+`tasks.json` declares `diagnose_root_cause`, its parameterized statement, tags and the pending `cloud-opsbench-scorer` identifier. `tasks.instance.json` binds opaque IDs to `query` and `namespace`. These are the task inputs consumed by the conventional loader. Public evidence is still read directly from native `raw_data/` and `code/`; there is no generated context directory or blocks artifact. The builder inventories both task files in `provenance/build.json` and retains atomic publication, exact rebuild comparison and rejection of different existing content.
+
+```sh
+.venv/bin/python tools/cloud_opsbench/build_native_dataset.py \
+  --upstream-root /path/to/Cloud-OpsBench \
+  --version native-v2 --output datasets/cloud-opsbench/native-v2
+PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/check_native_pilot.py \
+  --dataset-root datasets/cloud-opsbench/native-v2
+```
+
+The pinned upstream checkout must still be clean and contain all 754 vocabulary-source metadata files plus the two pilot snapshots and process labels. Rebuilding the new release twice produced identical content. Native-v1 remains unchanged. The rendered context and instruction byte counts remain those reported above; complete rendered prompts now include shared instructions for inline as well as tool strategies.
+
+### Discovery, surfaces and planning
+
+The default registry resolves `ctxbench/cloud-opsbench` from conventional task packages. The shared dataset resolver was not changed. Local tool factories obtain their explicit deployment dependency from `CLOUD_OPSBENCH_UPSTREAM`; no machine path is added to the release or public task parameters. Inline planning/execution needs only the release. Tool planning and execution must use the approved pinned checkout; module integrity checks remain enforced at service creation.
+
+`full_context` preserves all native evidence. An `operations` surface validates names against the pinned release's catalogs and retains the declared filter. Services remain scoped to the actual incident; schemas and catalogs are not merged between systems. Adaptive local-tool planning checks all distinct incidents selected by the workload and closes the services it constructs. A selected operation absent from an incident's catalog is rejected. Cloud-OpsBench does not provide `local_mcp`.
+
+Shared package validation recognizes required `instance_id` factories without constructing an arbitrary incident service. Legacy factory signatures and internal exception propagation remain covered. A separately approved correction makes inline prompts include the same `# Dataset Instructions` block used by client tool strategies. This intentionally changes inline prompts for datasets supplying instructions, including RepoQA; prompts without instructions remain identical. Create fresh plans after changing framework code, following existing fingerprint rules.
+
+All supplied examples use the `mock` provider and disable evaluation. Plan them with the installed command while selecting the working-tree module:
+
+```sh
+export CLOUD_OPSBENCH_UPSTREAM=/path/to/Cloud-OpsBench
+PYTHONPATH=src .venv/bin/llmctxbench plan \
+  tools/cloud_opsbench/examples/benchmark.json --output /tmp/cloudops-benchmark
+PYTHONPATH=src .venv/bin/llmctxbench plan \
+  tools/cloud_opsbench/examples/adaptive-local.json --output /tmp/cloudops-adaptive-local
+PYTHONPATH=src .venv/bin/llmctxbench plan \
+  tools/cloud_opsbench/examples/adaptive-remote.json --output /tmp/cloudops-adaptive-remote
+```
+
+Use fresh output directories. The benchmark produces six trials (two incidents × three configurations) in `trials.jsonl` plus `manifest.json` and `resolved.json`. Each adaptive example freezes four requests in `adaptive-plan.json` with a manifest and supporting workflow artifacts. Planning makes no provider calls and does not contact the remote server. For remote execution, deploy the incident-routed service described above with `--dataset-root datasets/cloud-opsbench/native-v2`.
+
+Adaptive examples reuse `window_threshold`, `failed.context_overflow.rate`, a one-request sliding window and one attempt per request. A classified inline overflow at N selects tools at N+1; a successful tool response allows a return to inline. The `context_limit_tokens` mock parameter is a simulated provider limit, not a measured feasibility profile or a local preflight. The default mock model does not perform diagnostic tool calls. Acceptance tests inject a scripted offline model, exercise real local tool handlers, simulate the remote client factory and test interruption/resume. The separate eight-test pilot suite covers the real MCP SDK/HTTP protocol through ASGI. None of these mock diagnoses constitute scored research results.
+
+### Inspect the current framework behavior
+
+`check_framework_pilot.py` uses the public `ctxbench.api` (`load_dataset`, `plan`, `execute`, `status` and artifact readers). It preserves complete run directories for inspection through `llmctxbench`. No framework changes or model injection are needed.
+
+```sh
+PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/check_framework_pilot.py \
+  --dataset-root datasets/cloud-opsbench/native-v2 \
+  --upstream-root /path/to/Cloud-OpsBench \
+  --output /tmp/cloudops-framework-check
+PYTHONPATH=src .venv/bin/llmctxbench status /tmp/cloudops-framework-check/inline
+PYTHONPATH=src .venv/bin/llmctxbench status /tmp/cloudops-framework-check/adaptive-inline
+```
+
+Choose a fresh output directory outside the dataset release. Omit `--upstream-root` (and unset `CLOUD_OPSBENCH_UPSTREAM`) to run only the inline checks. The script uses the built-in mock provider and refuses definitions with other providers or enabled evaluation. On native-v2 it verifies two successful inline executions and four delivered static-policy adaptive requests, each with one attempt. Reexecuting completed runs must preserve their responses/requests. With upstream supplied, it also checks `GetAlerts` and filtering for both incidents and plans six benchmark trials and four requests in each adaptive tool configuration. It does not execute those tool candidates with the built-in mock, which cannot perform diagnostic tool calling.
+
+`smoke-report.json` records the result and the paths contain the usual `trials.jsonl`, `adaptive-plan.json`, `manifest.json`, execution records and `responses.jsonl`. Tool checks and remote transport coverage are labeled separately. This script does not score diagnoses or test the MCP HTTP protocol. Evaluation remains unexecuted; an `eval` pending count in the generic status display is not evidence of scorer availability. Fallback, classified overflow, interruption/resume and MCP protocol acceptance are covered by the integration commands below.
+
+The script was exercised on native-v2 with two inline mock successes, four delivered adaptive requests, successful local alerts on both incidents, and all three tool plans generated. Its own small-fixture tests exercise execution, status through the installed CLI, preservation of existing output directories, rejection of output inside the release and rejection of real providers/enabled evaluation:
+
+```sh
+PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_cloud_opsbench_smoke.py
+```
+
+All four smoke tests passed; together with the native package and planning compatibility tests, the targeted run had 22 passes and no failures or skips. A subsequent installed-CLI `execute` on the completed inline run skipped both finished trials and preserved its two responses. This addition changes only dataset tooling, tests and documentation.
+
+### Regression acceptance
+
+```sh
+PYTHONPATH=src .venv/bin/python -m pytest -q \
+  tests/test_dataset*.py tests/test_adaptive*.py tests/test_cli.py \
+  tests/test_runtime.py tests/test_runtime_instance_scope.py tests/test_ai.py \
+  tests/test_lattes*.py tests/test_repoqa*.py \
+  tests/test_incident_planning_compatibility.py tests/test_cloud_opsbench_package.py \
+  tests/test_inline_dataset_instructions.py
+CLOUD_OPSBENCH_UPSTREAM=/path/to/Cloud-OpsBench PYTHONPATH=src \
+  .venv/bin/python -m pytest -q tests/test_cloud_opsbench_cli.py
+CLOUD_OPSBENCH_UPSTREAM=/path/to/Cloud-OpsBench \
+  CLOUD_OPSBENCH_DATASET=datasets/cloud-opsbench/native-v2 PYTHONPATH=src \
+  .venv/bin/python -m pytest -q tests/test_cloud_opsbench.py
+```
+
+The expanded regressions include the original 102-test gate and the 186-test reference. New coverage checks conventional task loading, malformed releases, historical compatibility, CLI plans, Lattes/RepoQA planning and filtering, scoped and legacy factories, unchanged prompts without instructions, and overflow/fallback/recovery/resume. CLI acceptance requires the materialized native-v2 pilot and explicit upstream path; skips do not count as acceptance. The HTTP suite may require execution outside the sandbox because of its documented thread-to-event-loop wakeup restriction.
+
+Acceptance on 2026-12-05: **481 expanded regressions, eight CLI/adaptive integration tests and eight pilot integration tests passed**, with no failures or skips in the final runs. This increment adds 32 tests across the four new test modules. The HTTP suite timed out inside the sandbox and passed outside it in 5.29 seconds with the same environment. Both native release checks passed, with unchanged payload sizes. Against source archived from `c398c2b`, complete benchmark trial rows and adaptive request/candidate/policy/window/seed/dataset contracts were identical for Lattes and RepoQA; implementation fingerprints intentionally change with source code. `git diff --check` passed. No dependencies, lockfiles or real providers were used or modified.
+
+The published local native-v2 release has 56 files and derived `tree_digest` `f9903ad4049d5b8ef39fb7831fae96d6d8967095b72db301f4939768b10c895e`. Historical native-v1 retains 54 files and digest `8244e6829c24ae98057901188a49f8de1bc4e28ce8d340ef9f01795d92e35809`. These use `ctxbench.core.fingerprint.tree_digest`; per-file hashes are in each release's private build provenance. Dataset releases remain ignored by Git; the tracked builder and pinned checkout reproduce native-v2.
+
+Scorer registration, HF reconciliation, full-release profiling, raw/cache information equivalence and official process-metric parity remain pending. No provider-backed study, context cropping or new overflow/preflight semantics are included.

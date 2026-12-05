@@ -18,9 +18,21 @@ def _repoqa_factory(ref: ResolvedDatasetRef) -> RepoQADatasetAdapter:
         raise AdapterUnavailableError("RepoQA adapter requires a materialized dataset root.")
     return RepoQADatasetAdapter(root)
 
+
+def _cloud_opsbench_factory(ref: ResolvedDatasetRef):
+    import os
+    from ctxbench.adapters.cloud_opsbench import CloudOpsBenchDatasetAdapter
+
+    root = ref.materialized_path or ref.root
+    if root is None:
+        raise AdapterUnavailableError("Cloud-OpsBench adapter requires a materialized dataset root.")
+    return CloudOpsBenchDatasetAdapter(root, upstream_root=os.environ.get("CLOUD_OPSBENCH_UPSTREAM"))
+
+
 _registry = AdapterRegistry()
 _registry.register("ctxbench/lattes", _lattes_factory)
 _registry.register("ctxbench/repoqa", _repoqa_factory)
+_registry.register("ctxbench/cloud-opsbench", _cloud_opsbench_factory)
 
 
 def get_default_registry() -> AdapterRegistry:

@@ -115,7 +115,6 @@ class AdaptiveWorkflow:
             surface = parse_surface(dict(definition.surfaces[surface_id]))
             package.resolve_surface(surface)
             params = resolve_plan_params({**definition.execution_options, **dict(model.get("modelParams") or {})})
-            _check_strategy_capability(package, candidate_id, config["strategy"], surface, params)
             candidate_specs.append(CandidateSpec(
                 candidate_id=candidate_id, model_id=model_id, provider=model["provider"],
                 model_name=model["name"], model_params=params, configuration_id=config_id,
@@ -186,6 +185,12 @@ class AdaptiveWorkflow:
                 validation_config=dict(task.validation_config), context_blocks=tuple(task.context_blocks),
                 labels=dict(workload_item.get("labels") or {}),
             ))
+        for candidate in candidate_specs:
+            _check_strategy_capability(
+                package, candidate.candidate_id, candidate.configuration["strategy"],
+                parse_surface(dict(candidate.surface_spec)), candidate.model_params,
+                instance_ids=tuple(dict.fromkeys(row.instance_id for row in requests)),
+            )
         if workload_source["kind"] == "explicit":
             workload_source["spec"] = {"requests": [
                 {"requestId": row.request_id, "taskId": row.task_id, "instanceId": row.instance_id,
@@ -661,7 +666,8 @@ def _validate_policy_readings(policy, declared_signals) -> None:
             raise ValueError(f"Policy reading is invalid: {exc}") from exc
 
 
-def _check_strategy_capability(package, candidate_id: str, strategy: str, surface, params: Mapping[str, Any]) -> None:
+def _check_strategy_capability(package, candidate_id: str, strategy: str, surface, params: Mapping[str, Any],
+                               *, instance_ids: Sequence[str] = ()) -> None:
     """Fail at planning when the dataset cannot serve a candidate's strategy.
 
     This mirrors what the provisioning runtime requires at execution, so an unsupported
@@ -670,14 +676,23 @@ def _check_strategy_capability(package, candidate_id: str, strategy: str, surfac
     needs = {"local_function": "tool_provider", "local_mcp": "mcp_server"}.get(strategy)
     if needs is not None:
         method = getattr(package, needs, None)
-        value = None
-        if method is not None:
-            operations = surface.model_dump(mode="json").get("operations")
-            kwargs = {"allowed_operations": operations} if "allowed_operations" in signature(method).parameters else {}
-            value = method(**kwargs)
-        if value is None:
+        if method is None:
             raise CapabilityUnavailableError(
                 f"Candidate {candidate_id} uses {strategy}, but the dataset provides no {needs} capability")
+        parameters = signature(method).parameters
+        operations = surface.model_dump(mode="json").get("operations")
+        kwargs = {"allowed_operations": operations} if "allowed_operations" in parameters else {}
+        scoped = "instance_id" in parameters
+        if scoped and not instance_ids:
+            raise CapabilityUnavailableError(f"Candidate {candidate_id} requires incident IDs for {needs}")
+        for instance_id in instance_ids if scoped else (None,):
+            value = method(**{**kwargs, **({"instance_id": instance_id} if scoped else {})})
+            if value is None:
+                raise CapabilityUnavailableError(
+                    f"Candidate {candidate_id} uses {strategy}, but the dataset provides no {needs} capability")
+            close = getattr(value, "close", None)
+            if callable(close):
+                close()
     elif strategy == "remote_mcp" and not isinstance(params.get("mcp_server"), dict):
         raise CapabilityUnavailableError(
             f"Candidate {candidate_id} uses remote_mcp, which requires execution MCP server settings")

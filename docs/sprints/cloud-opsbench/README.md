@@ -6,6 +6,8 @@ Initial proposal on 2026-12-03. The first study asks whether choosing a context 
 
 This plan authorizes Cloud-OpsBench dataset integration only. Implement the package, dataset-specific adapter, build and profiling tools, fixtures, documentation and experiment definitions through existing LLMContextBench extension points. Option 3 below defines the sole planned change to the shared framework. Treat the rest of the shared framework as stable. This applies to the CLI, registry and discovery implementation, execution runtime, provider and MCP adapters, adaptive policies and signals, evaluation/export machinery and canonical artifact schemas.
 
+**Approved continuation, 2026-12-05:** Michel additionally authorized CLI registration, operation surfaces, package validation and adaptive capability checks for incident-scoped factories. The release must use conventional `tasks.json` and `tasks.instance.json` while preserving native evidence; no shared resolver change is authorized or needed. After inspection revealed that inline omitted `dataset_instructions`, Michel separately approved adding the existing tool-strategy instruction block to inline prompts, with regressions for datasets with and without instructions. All other framework changes remain subject to the approval rule below.
+
 **If any further incompatibility is found, report it to Michel before making any corrective adjustment.** Pause the affected work and provide the intended behavior, the observed behavior and evidence (code location or minimal reproduction), affected strategies or results, and possible resolutions with their compatibility and research implications. State which decision is needed and wait for Michel’s explicit approval. This includes dataset-side workarounds that would change experiment semantics. Independent dataset work can continue. A pilot requirement or acceptance criterion below is a compatibility check, not authorization to patch the framework.
 
 ## Dataset design approved on 2026-12-05
@@ -64,3 +66,28 @@ Acceptance results: the 102-test baseline passed again without failures or skips
 The sandbox blocked thread-to-event-loop wakeups, reproduced independently with `asyncio.to_thread`; the MCP integration tests passed outside it using the same Python environment. The synchronous implementation was used only for diagnosis and is not the delivered server. Reproduction commands and deployment details are in [the tool README](../../../tools/cloud_opsbench/README.md#option-3-runtime-and-multi-incident-mcp).
 
 This milestone does not register Cloud-OpsBench in CLI discovery or planning operation surfaces, register the scorer, reconcile HF, profile the full release, prove raw/cache information equivalence or validate official trajectory metrics. Those remain separate milestones under the approval rule. Provider-native network access and complete native-provider traces were not exercised. No additional framework incompatibility required a corrective change in this implementation.
+
+## CLI and native-v2 implementation status, 2026-12-05
+
+The new pilot is `datasets/cloud-opsbench/native-v2`. It preserves both native snapshots, process-label paths, opaque IDs and the full vocabulary. The builder now publishes conventional task definitions and instance bindings, includes their hashes in build provenance and uses private manifest schema 2. The adapter loads these through the existing task loader and verifies them against native metadata. Missing or inconsistent task files are rejected. Schema-1 loading remains solely for historical reproduction; `native-v1` was not modified. No context conversion or blocks file was introduced.
+
+The default registry now discovers `ctxbench/cloud-opsbench`. The shared resolver is unchanged. The adapter provides full-context and operation surfaces, with upstream-derived name validation and incident-specific executable catalogs/schemas. Local functions use the explicit `CLOUD_OPSBENCH_UPSTREAM` deployment dependency. Inline needs only the release; routed remote MCP retains Option 3 behavior. Local MCP is unsupported.
+
+Shared changes beyond Option 3 are limited to the approved registry entry, signature-aware package validation, adaptive capability checks with selected incident IDs and service closure, and the separately approved inline instruction correction. Existing task, trial, response and adaptive artifact schemas remain unchanged. Inline prompts now include dataset instructions for all datasets that supply them, including RepoQA. Prompts without instructions remain unchanged; fresh plans follow the existing implementation fingerprint requirements.
+
+Three mock-only definitions under `tools/cloud_opsbench/examples/` demonstrate conventional planning and separate adaptive local/remote fallback configurations. Adaptive acceptance simulates a classified inline overflow at N, selects tools only at N+1, returns to inline after success and resumes an interrupted run without repeating completed attempts. It preserves one attempt per request and retains failed delivery in the request denominator. Remote factory tests complement, rather than replace, the real MCP SDK/HTTP ASGI pilot tests. No real providers, paid judges or diagnostic quality claims are involved.
+
+Commands, regression coverage and publication prerequisites are documented in [the tool README](../../../tools/cloud_opsbench/README.md#native-v2-cli-integration).
+
+Acceptance: 481 expanded offline regressions (including the original 102 and 186-test references), eight new CLI/adaptive integrations and the eight existing pilot integrations passed. No final failures or skips. The HTTP test timed out in the sandbox and passed outside it, as at the previous milestone. The increment adds 32 tests. Both native release verifications passed; rebuilding native-v2 twice yielded identical digests and native-v1 remained unchanged. Benchmark trial rows and adaptive planning contracts for Lattes and RepoQA were also compared against archived `c398c2b` source and remained identical. No real providers or dependency changes were involved.
+
+A subsequent dataset-side `check_framework_pilot.py` now exposes public-API smoke checks with persistent, CLI-inspectable artifacts. It runs inline mock generation and static adaptive execution, checks idempotent reexecution, and optionally checks native alerts and tool planning with the pinned upstream checkout. It does not change the framework or claim diagnostic quality, adaptive tool fallback execution or HTTP transport coverage. Those remain the responsibility of the existing integration tests. See the tool README for commands and explicit coverage boundaries.
+
+Remaining milestones:
+
+- Register native CLI outcome scoring only after a separate maintainer decision; `cloud-opsbench-scorer` is still a declared, unregistered validator.
+- Reconcile the full incident inventory against an immutable HF revision and generate the complete release.
+- Profile complete rendered prompts per model, including instructions, chat/tool overhead and output reservation; distinguish predicted overflow from observed provider failures.
+- Audit raw/cache information differences and establish official trajectory-metric parity and trace completeness.
+- Compare static and adaptive policies on the same seeded workload, with offline acceptance first; provider-backed studies require explicit authorization.
+- Keep budgeted/cropped inline context in phase 2 under a versioned selection policy.
