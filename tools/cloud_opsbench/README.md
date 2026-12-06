@@ -421,3 +421,95 @@ native-v1 `8244e6829c24ae98057901188a49f8de1bc4e28ce8d340ef9f01795d92e35809`
 and native-v2 `f9903ad4049d5b8ef39fb7831fae96d6d8967095b72db301f4939768b10c895e`.
 Public API loading and equality of pilot evidence, parameters, instructions and
 oracles against the full release also passed. The release remains ignored by Git.
+
+## Offline native initial-input profiler
+
+`profile_native_prompts.py` captures the first generic `ModelInput` using the normal
+`ProvisioningRuntime`, `Engine` and strategy implementations. A capture model returns
+immediately. Tool discovery uses the pinned incident-local catalog and performs no
+diagnostic calls. The historical `profile_context.py` remains available for blocks
+releases. Run the native profiler explicitly, outside the normal experiment phases:
+
+```sh
+PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/profile_native_prompts.py \
+  --dataset-root datasets/cloud-opsbench/native-full-v1 \
+  --upstream-root /path/to/Cloud-OpsBench \
+  --output outputs/cloud-opsbench/native-full-v1-prompts
+PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_cloud_opsbench_profiling.py
+```
+
+Choose fresh output. Omitting upstream profiles inline only. Artifacts are published
+atomically outside the dataset. `initial-inputs.jsonl` contains sizes and hashes,
+with no prompt text. `summary.json` contains min, median, nearest-rank p95 and max
+by strategy, system and category. `provenance.json` records dataset digest, profiler
+and renderer source hashes and measurement scope. Context/task/instruction component
+sizes overlap the prompt total and must not be added to it again. Tool-schema bytes
+measure a deterministic generic JSON representation. Provider serialization and chat
+framing remain unavailable, as do remote-MCP-specific initial inputs. Initial tools
+measurements exclude the future observations and repeated model calls of an investigation.
+
+The profiler always reports measured bytes and a separate
+`bytesPer4TokensEstimated = ceil(initialContentBytes / 4)` with `estimated`
+provenance. Add `--encoding o200k_base` (or another explicit tiktoken encoding) to
+produce `initialContentTokens` with `derived` provenance. This sums tokenizer counts
+of the captured system, prompt and generic tool-schema texts. `promptTokens` and
+provider framing stay unavailable because provider wire serialization is outside this
+capture. Feasibility stays unknown until model limits, provider overhead and output
+reservation are specified. `summary.json` contains both counted-token and estimated
+token distributions. Provenance records the encoding and tiktoken version.
+
+`tiktoken` is declared in the project's dev extra in pyproject.toml and pinned by
+uv.lock. Enter `nix develop` to use the uv2nix environment. The first use of an encoding
+may download its vocabulary to the tiktoken cache, so populate it before running
+without network access. No model API is involved. Example:
+
+```sh
+nix develop
+export TIKTOKEN_CACHE_DIR=/tmp/cloudops-tiktoken-cache
+python -c 'import tiktoken; tiktoken.get_encoding("o200k_base")'
+python tools/cloud_opsbench/profile_native_prompts.py \
+  --dataset-root datasets/cloud-opsbench/native-full-v1 \
+  --upstream-root /path/to/Cloud-OpsBench --encoding o200k_base \
+  --output outputs/cloud-opsbench/native-full-v1-prompts-o200k
+```
+
+Encoding selection is an explicit study configuration. Using o200k_base here provides
+a reference profile and does not establish a matching tokenizer for other model
+families. Compare the byte-based estimate with counted tokens on representative data
+before relying on it. It can overestimate or underestimate and is not an overflow
+safety margin. The profile is an offline study artifact and is not read by adaptive policies.
+Current incident identity, category, length and predicted overflow must remain outside
+policy decisions. The same environment/history/seed must yield the same decision
+when the current request changes.
+
+The native-full-v1 run produced 1,508 initial inputs for 754 incidents. Decimal MB
+summaries for inline were median 1.059, p95 13.743, max 24.801. Boutique median was
+0.892 MB and Train-Ticket median 5.511 MB. Boutique performance median was 23.928 MB,
+while Boutique startup median was 0.392 MB. There were 305 inline inputs above 4 MB
+and 34 above 16 MB. These byte thresholds describe workload size, not observed
+overflow. Context accounted for at least 99.35% of inline initial bytes. Local-function
+initial inputs ranged from 11,601 to 14,029 bytes, with 12 tools for Boutique and
+10 for Train-Ticket. Their later investigation costs require execution measurements.
+
+For workload preparation, use a seeded shuffle of the natural 550/204 system mix as
+a primary sequence. Additional workloads can balance systems, stratify size quantiles
+within each system/category, or alternate blocks of small and large cases to assess
+recovery after distribution changes. Preserve labels and grouping in offline workload
+construction. Freeze the same request order and seed for every compared strategy or
+policy. Category and size are correlated, so report both when interpreting size effects.
+Balanced and natural-mixture workloads have different populations and should be reported
+as distinct experiments. These suggestions do not create workload plans automatically.
+
+The o200k_base reference run (tiktoken 0.14.0) profiled all 754 incidents and both
+initial input strategies. Inline counted-content tokens had median 331,484.5,
+p95 4,731,790 and max 8,696,217. Local-function initial inputs had median 2,723,
+p95 3,345 and max 3,352 tokens, before provider framing and later observations.
+The bytes/4 estimate underestimated inline counts in 750/754 cases. Per-incident
+relative errors `(estimate/count - 1)` had median -19.78%, minimum -35.04% and
+maximum +3.64%. Median error was -17.23% for Boutique and -28.71% for Train-Ticket.
+These results calibrate the heuristic for this corpus and encoding only.
+
+Environment validation built and imported tiktoken through `nix develop`, and
+`uv lock --check --offline` passed. The lock adds tiktoken 0.14.0 and regex
+2026.12.2. The profiler/tokenizer tests and expanded offline regressions passed
+with 519 tests and no skips. No provider calls were used.

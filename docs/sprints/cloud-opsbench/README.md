@@ -167,3 +167,40 @@ Acceptance included 515 offline regressions and 31 native integrations with expl
 upstream, with no failures or skips. Native-v1 and native-v2 retained their historical
 digests. Source acquisition materialized the pinned checkout, and no providers were
 called. Release data stays ignored by Git.
+
+## Offline initial-input byte profile
+
+The native profiler now lives in tools and captures the normal runtime's initial
+inline and local-function model inputs with a capture-only model. The full release
+produced 1,508 records for 754 incidents. Inline median/p95/max were 1.059/13.743/24.801
+MB, versus initial local-function sizes of 11.6–14.0 KB. Strong system/category
+variation motivates offline stratification and seeded natural-mixture workloads.
+
+Token feasibility remains pending tokenizer/model/framing/output-budget choices.
+The initial run reported bytes and explicitly unavailable tokens. A subsequent extension adds explicit tiktoken encoding counts and a separately labeled bytes/4 estimate. Remote
+provider-native serialization and complete investigation costs remain unprofiled.
+The profile has no connection to adaptive runtime decisions. Policy selection remains
+request-blind and can use only permitted environment state and historical observations.
+See the tool README for reproduction and workload suggestions.
+
+Acceptance: 518 offline regressions passed with no skips. Three new profiler tests
+verify normal-runtime inline rendering, tool discovery/service closure without tool
+invocation, deterministic artifacts and output isolation from datasets. The complete
+profile is stored locally under outputs/cloud-opsbench/native-full-v1-prompts and
+references dataset digest 2ef98e7e9e88baf7f5da3589f81dde30802131bb69f1f9b9e95b3451005fb861.
+No model providers were invoked.
+
+
+The development environment now declares tiktoken in the existing dev extra, resolved
+by uv.lock and consumed by the flake's uv2nix environment. The optional profiler accepts
+an explicit encoding. Counted content tokens have derived provenance, while the byte
+heuristic remains estimated. Model/provider feasibility and request-blind policy
+semantics retain their existing interpretation.
+
+The subsequent full o200k_base run produced 1,508 initial input profiles. Inline
+content-token median/p95/max were approximately 331k/4.732M/8.696M. Byte division
+by four underestimated inline token counts in 750 of 754 cases, with a median
+relative error of -19.78% and largest underestimate of 35.04%. The estimate is
+retained with estimated provenance. The encoding remains an explicit reference
+choice pending study model selection. Validation passed 519 offline tests and
+verified the updated uv2nix environment and lock consistency.
