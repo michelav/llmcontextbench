@@ -58,9 +58,15 @@ DIAGNOSTIC_OPERATIONS = tuple(s.name for s in COMMON_SPECS)
 EVIDENCE_OPERATIONS = ('ListEvidence', 'ReadEvidence')
 
 
-def diagnostic_specs(content):
+def diagnostic_specs(content, *, format_version=1):
     # Availability depends on public evidence only, never private system/category.
-    return COMMON_SPECS + (CODE_SPECS if any(p.startswith('code/') for p in content) else [])
+    common = COMMON_SPECS
+    if format_version == 2:
+        from .diagnostic_v2 import SPECS
+        overrides = {s.name: s for s in SPECS}
+        common = [overrides.get(s.name, s) for s in COMMON_SPECS]
+        common += [s for s in SPECS if s.name not in DIAGNOSTIC_OPERATIONS]
+    return common + (CODE_SPECS if any(p.startswith('code/') for p in content) else [])
 
 
 class DiagnosticReader:

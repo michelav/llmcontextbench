@@ -690,3 +690,26 @@ logs and sampled for Kubernetes, with full comparisons for the other implemented
 families. The combined offline suite passed 151 tests without skips. Release digest
 and native scoring contracts are unchanged. This does not establish research model
 quality, native semantic parity or official trajectory-metric validity.
+
+## Canonical v2: original log order and captured summaries
+
+Follow [the v2 runbook](CANONICAL-V2-RUNBOOK.md) to build, verify and plan the new
+release. Use `build_canonical_dataset.py --format-version 2` and
+`verify_canonical_v2.py`; format 1 remains the builder default. Full v2 conversion
+requires a current passed pilot report via `--pilot-report`.
+
+V2 retains raw log JSON without ordering changes or duplicate converted logs, and
+exports only captured GetErrorLogs/GetClusterConfiguration results plus the public
+tool contract. Its three handlers reproduce native observation text. V1 retains
+its historical catalog and log projection. The six `canonical-v2-*.json` examples
+use the v2 pilot; schema/version, strict argument behavior and metric limits are
+specified in the runbook.
+
+The full release `datasets/cloud-opsbench/suite-canonical-full-v2` has passed its
+independent verification for all 754 incidents: 37,246 exact native observations,
+3,016 strict-schema checks and 71,572 fully reconstructed evidence files. Original
+logs are preserved byte for byte. Construction took 594.53 s and verification
+147.05 s (measured). See `outputs/cloud-opsbench/canonical-v2-full-parity.json` and
+`outputs/cloud-opsbench/canonical-v2-full-validation/` for local acceptance artifacts.
+MCP/runtime coverage remains the prior 115-test pilot suite; full parity runs local
+functions. Model quality and official trajectory metrics remain unverified.

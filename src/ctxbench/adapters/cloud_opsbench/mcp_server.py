@@ -24,9 +24,12 @@ def create_app(package: CloudOpsBenchDatasetAdapter):
 
     def with_service(action):
         selected = surface.get()
+        operations = DIAGNOSTIC_OPERATIONS
+        if getattr(package, "_manifest", {}).get("evidenceMode") == "suite-canonical-v2":
+            operations += ("GetErrorLogs", "GetClusterConfiguration")
         kwargs = {} if selected is None else {"allowed_operations": (
-            (DIAGNOSTIC_OPERATIONS + tuple(s.name for s in CODE_SPECS)) if selected == "diagnostic-code" else
-            DIAGNOSTIC_OPERATIONS if selected == "diagnostic" else EVIDENCE_OPERATIONS)}
+            (operations + tuple(s.name for s in CODE_SPECS)) if selected == "diagnostic-code" else
+            operations if selected == "diagnostic" else EVIDENCE_OPERATIONS)}
         service = package.tool_provider(instance_id=incident.get(), **kwargs)
         try:
             return action(service)
@@ -59,7 +62,7 @@ def create_app(package: CloudOpsBenchDatasetAdapter):
                 return
             selected = scope["path_params"].get("surface")
             if selected is not None and (selected not in {"diagnostic", "diagnostic-code", "evidence"} or
-                    package._manifest.get("evidenceMode") != "suite-canonical-v1"):
+                    package._manifest.get("evidenceMode") not in {"suite-canonical-v1", "suite-canonical-v2"}):
                 await PlainTextResponse("Unknown canonical surface", status_code=404)(scope, receive, send)
                 return
             surface_token = surface.set(selected)

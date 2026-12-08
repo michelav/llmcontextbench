@@ -18,7 +18,9 @@ def load_content(root, instance_id):
 
 
 class CanonicalToolService:
-    def __init__(self, content, allowed_operations=None):
+    def __init__(self, content, allowed_operations=None, *, format_version=1):
+        if format_version not in (1, 2):
+            raise ValueError("Unsupported canonical format")
         self.content = content
         schemas = {
             'ListEvidence': {'offset': {'type': 'integer', 'minimum': 0},
@@ -26,7 +28,7 @@ class CanonicalToolService:
             'ReadEvidence': {'path': {'type': 'string'}, 'offset': {'type': 'integer', 'minimum': 0},
                              'limit': {'type': 'integer', 'minimum': 1, 'maximum': 16000}},
         }
-        diagnostics = {spec.name: spec for spec in diagnostic_specs(content)}
+        diagnostics = {spec.name: spec for spec in diagnostic_specs(content, format_version=format_version)}
         names = [*schemas, *diagnostics] if allowed_operations is None else list(allowed_operations)
         if not names or len(names) != len(set(names)) or set(names) - (schemas.keys() | diagnostics.keys()):
             raise ValueError('Invalid canonical operation filter')
@@ -36,6 +38,10 @@ class CanonicalToolService:
             input_schema={'type': 'object', 'properties': schemas[name],
                           'required': ['path'] if name == 'ReadEvidence' else [], 'additionalProperties': False}) for name in names]
         self.reader = DiagnosticReader(content)
+        self.native_reader = None
+        if format_version == 2:
+            from .diagnostic_v2 import NativeObservationReader
+            self.native_reader = NativeObservationReader(content)
         self.validators = {s.name: Draft202012Validator(s.input_schema) for s in self.specs}
         self.closed = False
 
@@ -54,6 +60,8 @@ class CanonicalToolService:
                 errors = list(self.validators[name].iter_errors(arguments))
                 if errors:
                     raise ValueError(errors[0].message)
+                if self.native_reader is not None and name in self.native_reader.operations:
+                    return ToolResult(name=name, content=self.native_reader.call(name, arguments), is_error=False)
                 value = self.reader.call(name, arguments)
                 return ToolResult(name=name, content=json.dumps(value, ensure_ascii=False), is_error=False)
             allowed = {'offset', 'limit'} | ({'path'} if name == 'ReadEvidence' else set())

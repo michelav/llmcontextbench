@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 3,
+  "kind": "benchmark",
+  "id": "cloud-opsbench-canonical-v2-benchmark-boutique",
+  "dataset": {
+    "id": "ctxbench/cloud-opsbench",
+    "version": "suite-canonical-pilot-v2",
+    "root": "../../../datasets/cloud-opsbench/suite-canonical-pilot-v2"
+  },
+  "models": {
+    "mock": {
+      "provider": "mock",
+      "name": "mock",
+      "modelParams": {}
+    }
+  },
+  "surfaces": {
+    "full": {
+      "type": "full_context"
+    },
+    "diagnostic": {
+      "type": "operations",
+      "operations": [
+        "GetAlerts",
+        "GetResources",
+        "DescribeResource",
+        "GetAppYAML",
+        "GetRecentLogs",
+        "CheckServiceConnectivity",
+        "GetServiceDependencies",
+        "CheckNodeServiceStatus",
+        "GetErrorLogs",
+        "GetClusterConfiguration",
+        "ListCodeFiles",
+        "GetSourceCode"
+      ]
+    },
+    "evidence": {
+      "type": "operations",
+      "operations": [
+        "ListEvidence",
+        "ReadEvidence"
+      ]
+    }
+  },
+  "configurations": {
+    "inline": {
+      "strategy": "inline",
+      "representation": "json",
+      "surface": "full"
+    },
+    "local": {
+      "strategy": "local_function",
+      "representation": "json",
+      "surface": "diagnostic"
+    },
+    "remote": {
+      "strategy": "remote_mcp",
+      "representation": "json",
+      "surface": "diagnostic"
+    }
+  },
+  "scope": {
+    "tasks": [
+      "diagnose_root_cause"
+    ],
+    "instances": [
+      "incident-5614b9f9069fe37984dbc2ec1f62cf8f2c6ec4ad3ef32be59fe3234661265950"
+    ]
+  },
+  "candidates": [
+    [
+      "mock",
+      "inline"
+    ],
+    [
+      "mock",
+      "local"
+    ],
+    [
+      "mock",
+      "remote"
+    ]
+  ],
+  "execution": {
+    "options": {
+      "max_steps": 3,
+      "mcp_server": {
+        "transport": "streamable_http",
+        "server_url": "http://127.0.0.1:8000/incidents/{instance_id}/surfaces/diagnostic-code/mcp",
+        "server_label": "cloud-opsbench"
+      }
+    }
+  },
+  "evaluation": {
+    "enabled": false,
+    "judges": []
+  }
+}

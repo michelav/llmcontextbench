@@ -270,3 +270,43 @@ Artifacts: `outputs/cloud-opsbench/surfaces-pilot-v2`, `surfaces-full-v2` and
 Native provider networking, arbitrary native-provider subfilters, diagnostic quality
 and official trajectory metrics remain unverified. Existing CA/FA/JRA still score
 final answers. No real model calls, release changes, dependencies or commits occurred.
+
+## Canonical v2 delivery
+
+The v2 builder preserves original log text, source order and timestamp prefixes,
+removes transformed log duplicates, and exports allowlisted error-summary and
+cluster-configuration captures. A public contract file supplies namespace and
+permitted services. Runtime handlers use no private native cache or oracle.
+
+The three v2 operations return native observation text, with exact comparison
+against the pinned executor. Strict adapter schemas retain an explicit difference
+for malformed/extra arguments. V1 behavior remains available by its manifest marker.
+Named MCP routes and examples support both versions; generic workflow schemas and
+CA/FA/JRA are unchanged. The complete conversion requires a passed pilot report
+matching current source/implementation hashes. See the
+[v2 runbook](../../../tools/cloud_opsbench/CANONICAL-V2-RUNBOOK.md) for commands and
+acceptance boundaries.
+
+The complete release is published locally at
+`datasets/cloud-opsbench/suite-canonical-full-v2`. Independent verification passed
+for all 754 incidents: original log bytes were preserved, 18,246 GetRecentLogs,
+18,246 GetErrorLogs and 754 GetClusterConfiguration observations matched the pinned
+executor exactly, 3,016 strict-schema checks passed, and 71,572 evidence files were
+fully reconstructed. Build and verification took 594.53 s and 147.05 s respectively
+(measured). The release digest is
+`84f969366c1f674bd840cfbace5fe91e619ec603865e823d586bf9f3001d6257`.
+Native source and canonical v1 digests remain unchanged.
+
+Acceptance artifacts are `outputs/cloud-opsbench/canonical-v2-full-parity.json`
+and `outputs/cloud-opsbench/canonical-v2-full-validation/`. The prior pilot suite
+passed 115 tests without failures or skips, including MCP SDK/ASGI and runtime
+integration. Full-population parity uses local functions; it does not extend MCP
+transport coverage to every incident. Dataset and generated reports remain ignored
+by Git. No providers were invoked.
+
+Remaining study preparation: profile complete v2 prompts for the selected model and
+output budget; prepare full-release seeded experiment definitions (the examples
+still target the mock pilot); compare static/adaptive policies; validate provider
+networking and trace completeness; establish official trajectory-metric parity.
+The verified query set for the three v2 operations does not establish equivalence
+of the entire native environment. Budgeted inline remains phase 2.

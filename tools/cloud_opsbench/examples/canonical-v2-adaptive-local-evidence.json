@@ -1,0 +1,133 @@
+{
+  "workflowKind": "adaptive",
+  "schemaVersion": 4,
+  "id": "cloud-opsbench-canonical-v2-adaptive-local-evidence",
+  "output": "outputs",
+  "seed": 391,
+  "dataset": {
+    "id": "ctxbench/cloud-opsbench",
+    "version": "suite-canonical-pilot-v2",
+    "root": "../../../datasets/cloud-opsbench/suite-canonical-pilot-v2"
+  },
+  "models": {
+    "mock": {
+      "provider": "mock",
+      "name": "mock",
+      "modelParams": {
+        "context_limit_tokens": 1000
+      }
+    }
+  },
+  "surfaces": {
+    "full": {
+      "type": "full_context"
+    },
+    "diagnostic": {
+      "type": "operations",
+      "operations": [
+        "GetAlerts",
+        "GetResources",
+        "DescribeResource",
+        "GetAppYAML",
+        "GetRecentLogs",
+        "CheckServiceConnectivity",
+        "GetServiceDependencies",
+        "CheckNodeServiceStatus",
+        "GetErrorLogs",
+        "GetClusterConfiguration"
+      ]
+    },
+    "evidence": {
+      "type": "operations",
+      "operations": [
+        "ListEvidence",
+        "ReadEvidence"
+      ]
+    }
+  },
+  "configurations": {
+    "inline": {
+      "strategy": "inline",
+      "representation": "json",
+      "surface": "full"
+    },
+    "local": {
+      "strategy": "local_function",
+      "representation": "json",
+      "surface": "evidence"
+    }
+  },
+  "candidates": {
+    "inline": {
+      "model": "mock",
+      "configuration": "inline"
+    },
+    "tools": {
+      "model": "mock",
+      "configuration": "local"
+    }
+  },
+  "taskParams": {},
+  "execution": {
+    "options": {
+      "max_steps": 3
+    }
+  },
+  "workload": {
+    "requests": [
+      {
+        "requestId": "r-1",
+        "taskId": "diagnose_root_cause",
+        "instanceId": "incident-5614b9f9069fe37984dbc2ec1f62cf8f2c6ec4ad3ef32be59fe3234661265950"
+      },
+      {
+        "requestId": "r-2",
+        "taskId": "diagnose_root_cause",
+        "instanceId": "incident-072067e22c08a34c2c4b9119d7f45e0234a1f5e0e4f06df29223673b47b5215a"
+      },
+      {
+        "requestId": "r-3",
+        "taskId": "diagnose_root_cause",
+        "instanceId": "incident-5614b9f9069fe37984dbc2ec1f62cf8f2c6ec4ad3ef32be59fe3234661265950"
+      },
+      {
+        "requestId": "r-4",
+        "taskId": "diagnose_root_cause",
+        "instanceId": "incident-072067e22c08a34c2c4b9119d7f45e0234a1f5e0e4f06df29223673b47b5215a"
+      }
+    ]
+  },
+  "policy": {
+    "ref": "window_threshold",
+    "params": {
+      "signal": "failed.context_overflow",
+      "statistic": "rate",
+      "tiers": [
+        {
+          "upTo": 0,
+          "select": "inline"
+        }
+      ],
+      "otherwise": "tools",
+      "when_unavailable": "inline"
+    }
+  },
+  "window": {
+    "requests": 1,
+    "mode": "sliding"
+  },
+  "signals": [],
+  "acceptance": {
+    "minimumResponseLength": 0
+  },
+  "goals": [],
+  "disturbances": [],
+  "evaluation": {
+    "enabled": false,
+    "judges": []
+  },
+  "trace": {
+    "enabled": true,
+    "writeFiles": false
+  }
+}
