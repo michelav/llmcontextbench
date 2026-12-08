@@ -27,6 +27,8 @@ class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
         self.dataset_paths = ExperimentDataset(
             root=str(self._root), id="ctxbench/cloud-opsbench", version=self._manifest["datasetVersion"]
         )
+        if self._manifest.get("evidenceMode") not in (None, "suite-canonical-v1"):
+            raise ValueError("Unsupported Cloud-OpsBench evidence mode")
         self._cases: dict[str, Path] = {}
         rows = []
         vocabulary = self._manifest["rootCauseVocabulary"]
@@ -86,6 +88,11 @@ class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
         if representation not in {"json", "native_json"}:
             raise UnsupportedRepresentationError(f"Unsupported Cloud-OpsBench representation: {representation}")
         case = self._case(instance_id, task_id)
+        if self._manifest.get("evidenceMode") == "suite-canonical-v1":
+            from .canonical import load_content
+            return ContextPayload(role="context", representation=representation,
+                                  content=load_content(self._root, instance_id), content_type="application/json",
+                                  metadata={"serializationVersion": "suite-canonical-v1"})
         content: dict[str, object] = {}
         if not (case / "raw_data").is_dir():
             raise FileNotFoundError("Missing native raw_data directory")
@@ -123,17 +130,25 @@ class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
                                task_instance=self.get_task_instance(instance_id, task_id))
 
     def dataset_instructions(self) -> str:
-        return ("Diagnose the faulty component and root cause using the available evidence. "
+        instructions = ("Diagnose the faulty component and root cause using the available evidence. "
                 "Return JSON with top_3_predictions ordered by confidence. Each prediction must contain "
                 "fault_object and root_cause. Use a canonical root_cause label exactly as listed. "
                 "Only the first prediction is scored. Canonical root_cause vocabulary: "
                 + json.dumps(self._manifest["rootCauseVocabulary"], ensure_ascii=False))
+        if self._manifest.get("evidenceMode") == "suite-canonical-v1":
+            instructions += (" Evidence consists of text files addressed by relative paths. "
+                             "Missing paths indicate unavailable capture. Use recorded observations "
+                             "as evidence of failures. The evidence surface can retrieve every file completely by pagination. Paginated access can retrieve every file completely.")
+        return instructions
 
     def tool_provider(self, *, instance_id: str, allowed_operations=None):
         from .tools import CloudOpsToolService
         from .upstream import REVISION
 
         case = self._case(instance_id, TASK_ID)
+        if self._manifest.get("evidenceMode") == "suite-canonical-v1":
+            from .canonical import CanonicalToolService, load_content
+            return CanonicalToolService(load_content(self._root, instance_id), allowed_operations)
         if self._upstream_root is None:
             raise ValueError("Cloud-OpsBench tools require an explicit pinned upstream_root")
         if self._manifest["upstream"]["revision"] != REVISION:
@@ -165,7 +180,8 @@ class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
         provenance = self._root / "provenance/build.json"
         if provenance.is_file():
             report.content_hash = "sha256:" + hashlib.sha256(provenance.read_bytes()).hexdigest()
-        report.optional_capabilities["tool_provider"] = self._upstream_root is not None
+        report.optional_capabilities["tool_provider"] = (self._upstream_root is not None or
+            self._manifest.get("evidenceMode") == "suite-canonical-v1")
         report.optional_capabilities["mcp_server"] = False
         return report
 

@@ -13,15 +13,21 @@ from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
+from .diagnostic import DIAGNOSTIC_OPERATIONS, EVIDENCE_OPERATIONS, CODE_SPECS
 from .package import CloudOpsBenchDatasetAdapter, TASK_ID
 
 
 def create_app(package: CloudOpsBenchDatasetAdapter):
     incident: ContextVar[str] = ContextVar("cloudops_incident")
+    surface: ContextVar[str | None] = ContextVar("cloudops_surface", default=None)
     server = Server("ctxbench-cloud-opsbench")
 
     def with_service(action):
-        service = package.tool_provider(instance_id=incident.get())
+        selected = surface.get()
+        kwargs = {} if selected is None else {"allowed_operations": (
+            (DIAGNOSTIC_OPERATIONS + tuple(s.name for s in CODE_SPECS)) if selected == "diagnostic-code" else
+            DIAGNOSTIC_OPERATIONS if selected == "diagnostic" else EVIDENCE_OPERATIONS)}
+        service = package.tool_provider(instance_id=incident.get(), **kwargs)
         try:
             return action(service)
         finally:
@@ -51,11 +57,18 @@ def create_app(package: CloudOpsBenchDatasetAdapter):
             except KeyError:
                 await PlainTextResponse("Unknown incident", status_code=404)(scope, receive, send)
                 return
+            selected = scope["path_params"].get("surface")
+            if selected is not None and (selected not in {"diagnostic", "diagnostic-code", "evidence"} or
+                    package._manifest.get("evidenceMode") != "suite-canonical-v1"):
+                await PlainTextResponse("Unknown canonical surface", status_code=404)(scope, receive, send)
+                return
+            surface_token = surface.set(selected)
             token = incident.set(instance_id)
             try:
                 await manager.handle_request(scope, receive, send)
             finally:
                 incident.reset(token)
+                surface.reset(surface_token)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -63,13 +76,15 @@ def create_app(package: CloudOpsBenchDatasetAdapter):
             yield
 
     return Starlette(routes=[Route("/incidents/{instance_id}/mcp", IncidentEndpoint(),
+                                   methods=["GET", "POST", "DELETE"]),
+                             Route("/incidents/{instance_id}/surfaces/{surface}/mcp", IncidentEndpoint(),
                                    methods=["GET", "POST", "DELETE"])], lifespan=lifespan)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-root", required=True)
-    parser.add_argument("--upstream-root", required=True)
+    parser.add_argument("--upstream-root", help="Required for native releases; canonical releases are self-contained")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()

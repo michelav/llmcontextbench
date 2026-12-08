@@ -513,3 +513,180 @@ Environment validation built and imported tiktoken through `nix develop`, and
 `uv lock --check --offline` passed. The lock adds tiktoken 0.14.0 and regex
 2026.12.2. The profiler/tokenizer tests and expanded offline regressions passed
 with 519 tests and no skips. No provider calls were used.
+
+## Offline information audit
+
+`audit_information.py` executes deterministic, bounded diagnostic calls through the
+native adapter and compares observations with its public context. Validate the pilot
+before running the full release. Use fresh output directories.
+
+```sh
+PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_cloud_opsbench_audit.py
+PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/audit_information.py \
+  --dataset-root datasets/cloud-opsbench/native-v2 \
+  --upstream-root /path/to/Cloud-OpsBench \
+  --output outputs/cloud-opsbench/audit-pilot
+PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/audit_information.py \
+  --dataset-root datasets/cloud-opsbench/native-full-v1 \
+  --upstream-root /path/to/Cloud-OpsBench \
+  --output outputs/cloud-opsbench/audit-full
+```
+
+The default sample limit is three sorted cache entries per operation, three sorted
+public log services per incident and three public files per application. Change it
+with `--sample-limit`. Cache-derived arguments are labeled private and establish
+backend coverage only. A missing-port connectivity probe is generated from a cached
+service and checked against the exact cache key. Every incident records its complete
+catalog, tested and untested operations, cache inventory and public denominators.
+
+`findings.jsonl` preserves observations, errors, arguments, argument provenance,
+classification and supporting references. `coverage.json` records the sampled
+reverse coverage for logs and code. `summary.json` aggregates calls and affected
+incidents and records the actual dataset tree digest, upstream revision and auditor
+hash. Publication uses a staging directory. Observations are written incrementally.
+
+The public GetRecentLogs schema exposes no `lines` argument. Its fixed limit is 50
+records per source, with separate current, previous and proxy sources. The auditor
+reconstructs this output from public logs and compares the official string rendering.
+The requested two-limit experiment cannot be performed through this public schema.
+Source-file comparison accepts the universal-newline transformation used by the
+upstream reader. Alerts are decoded from the official Python string representation
+and compared by field against public alert data. Empty-cache defaults are identified
+using private cache state. A missing connectivity key producing `Connection failed`
+is distinguished from a stored result with that text.
+
+Generic exact whole-value matches locate public content, including Kubernetes
+snapshots. Other results remain indeterminate and require semantic inspection.
+Unmatched fields do not establish cache-only information or a contradiction.
+Reverse counts apply to the selected log services and source files. A failed or
+unsupported log call contributes no measured retrieved count; inspect its finding
+before interpreting coverage. Catalogue coverage and argument coverage are separate.
+These reports establish bounded checks and do not certify full informational
+ equivalence across all possible diagnostic calls.
+
+Historical `audit-pilot-v1` and `audit-full-v1` results used invalid list/string and
+alert comparisons and unsupported `lines` arguments. Their classifications must be
+excluded from research conclusions. Regenerate results with this implementation.
+
+The corrected run is `outputs/cloud-opsbench/audit-full-v2`, validated first with
+`audit-pilot-v3`. It processed all 754 incidents and 40,708 calls. Every incident's
+catalog operation was exercised at least once. Argument coverage uses the bounded
+sampling rule above. The verified full tree digest is
+`2ef98e7e9e88baf7f5da3589f81dde30802131bb69f1f9b9e95b3451005fb861`.
+
+All 2,262 selected log calls matched independent public reconstruction. They returned
+82,345 normalized records from 1,531,260 records in the selected service sources.
+These counts describe the fixed 50-record projection for the sampled services.
+All 14,850 sampled code files were recoverable, including 550 universal-newline
+transformations. The full code population contains 20,900 files. Resource and
+description observations had 4,524 exact public whole-value matches.
+
+Of the 754 alert calls, 331 reproduced the public alert object with 7,922 matching
+leaf fields. The other 423 produced the upstream default from an empty cache entry.
+Each incident included three recorded connectivity argument sets and one confirmed
+missing key. All 754 missing keys produced `Connection failed`. Stored connectivity
+responses and the other unmatched observations remain indeterminate under the
+implemented comparisons. They require semantic source mapping before claiming
+information equivalence or exclusive cache evidence. The audit does not authorize
+changes to native evidence or upstream behavior.
+
+Five auditor regression tests and the existing native local-tool parity test passed.
+The pilot covered all 12 Boutique and 10 Train-Ticket operations. Its 27 sampled
+source files were recoverable. No model APIs were used.
+
+## Common canonical evidence release
+
+`build_canonical_dataset.py` builds Option 1 from a native release using the three
+Suite modules at the pinned upstream revision. It runs upstream `verify_fixture`,
+retains public alerts, replaces source case identities with opaque IDs and verifies
+that paginated local reads reconstruct every inline file. Publication is atomic.
+Use a fresh destination; the builder rejects existing destinations.
+
+```sh
+PYTHONPATH=src .venv/bin/python tools/cloud_opsbench/build_canonical_dataset.py \
+  --source datasets/cloud-opsbench/native-v2 \
+  --upstream /path/to/Cloud-OpsBench \
+  --output datasets/cloud-opsbench/suite-canonical-pilot-v1 \
+  --version suite-canonical-pilot-v1
+```
+
+For the full collection, use source `native-full-v1` and destination/version
+`suite-canonical-full-v1`. PyYAML must already be available. Git objects for
+`suite/sources/cloudopsbench/{convert_case,tool_api,verify_cases}.py` must be present
+in the pinned checkout for offline builds. Private conversion provenance records
+source hashes, the source release digest, adjustments and per-case verification.
+Canonical evidence contains decoded converted text files and public alerts. It
+excludes source metadata/oracles and original process annotations.
+
+The initial canonical catalog consisted of `ListEvidence` and `ReadEvidence`; these now form the explicit `evidence` surface described below. List all paths using
+`nextOffset`, then read text using character offsets and `nextOffset`. A null cursor
+marks completion. Empty files and absent files have distinct responses. Local tools
+and the existing routed MCP server use the same implementation. The converted
+release is self-contained for execution; scoring still requires the pinned evaluator.
+
+```sh
+PYTHONPATH=src .venv/bin/llmctxbench plan \
+  tools/cloud_opsbench/examples/canonical-benchmark.json --output /tmp/canonical-plan
+PYTHONPATH=src .venv/bin/python -m ctxbench.adapters.cloud_opsbench.mcp_server \
+  --dataset-root datasets/cloud-opsbench/suite-canonical-pilot-v1
+PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_cloud_opsbench_canonical.py
+```
+
+The initial three canonical examples retained mock models and the pilot workload; the current six examples and surfaces are documented below.
+Fresh plans are required for the new dataset version and operation catalog.
+The native Suite diagnostic API is not deployed by this integration. Generic
+retrieval provides a direct coverage guarantee for the full canonical corpus.
+Inline serialization overhead and tool pagination overhead differ and must be
+measured. Limited attempts may prevent the model from retrieving all accessible
+records. Outcomes can use the existing CA/FA/JRA scorer; official trajectory scoring
+must be reconsidered for this catalog. Upstream fixture verification establishes
+its documented checks, not complete preservation of all native semantics.
+
+Option 1 acceptance published `suite-canonical-full-v1` with 754 incidents and
+86,074 public canonical files. All passed upstream fixture verification and exact
+reconstruction through paginated local reads. Serialized canonical JSON totals
+3,901,522,485 bytes. The full release digest is
+`592553187cf4cf912e40a29fab37750e93f292c016539743e30764e3bdbc4c5c`.
+Two independent pilot builds produced digest
+`b92b9c75dc67db70b096164b184d41c7ce183299519b8ae9a607acc32eb9257c`.
+
+Conversion provenance records 12 unsupported Kubernetes commands across three
+incidents, all using the literal selector `-l <none>`. Their command strings remain
+listed in conversion metadata; their captured outputs are omitted by the Suite
+converter. This is a fidelity limitation relative to native evidence, shared by
+all canonical strategies. The upstream verifier and canonical access checks do
+not establish diagnostic sufficiency or equivalent JRA to the native benchmark.
+
+Validation included 140 existing/offline regressions, three canonical tests covering
+Unicode/empty/missing pagination, normal inline/local runtime and concurrent real
+HTTP MCP protocol parity, three CLI plans and two controlled correct outcome scores.
+The HTTP MCP test passed outside the sandbox after the known sandbox thread/event
+loop blockage. No paid providers were used. Research experiments still require
+model/context/output-budget choices and a new profile for this representation.
+Inspection of all twelve omitted native outputs found the same shell syntax error
+(`/bin/sh: 1: Syntax error: end of file unexpected`). They contain failed command
+execution records rather than captured Kubernetes resource content. MCP protocol
+validation used the SDK over an in-process ASGI HTTP transport; external provider
+network access remains a deployment check.
+
+## Canonical diagnostic and evidence surfaces
+
+The canonical backend now offers adapted diagnostic operations over the same public
+map used inline. The primary mixed-system `diagnostic` surface has eight operations;
+`evidence` preserves ListEvidence/ReadEvidence and complete pagination. A Boutique
+example adds the two source-code operations. Explicit named MCP routes enforce each
+catalog on discovery and invocation, including for provider-native clients.
+
+See [the operation/source matrix, contracts and verification report](CANONICAL_SURFACES.md)
+for the complete operation lists, approved log projection, server URLs, commands,
+coverage denominators and limitations. Use the six `canonical-*.json` examples;
+they use mock models and small budgets for smoke testing. The original three now
+select diagnostic, while `*-evidence.json` selects the alternative explicitly.
+
+Acceptance artifacts are `outputs/cloud-opsbench/surfaces-{pilot,full}-v2` and
+`surfaces-validation-v1`. Full evidence retrieval reconstructed 86,074 files in all
+754 incidents; the verifier made 402,591 calls. Diagnostic coverage is partial for
+logs and sampled for Kubernetes, with full comparisons for the other implemented
+families. The combined offline suite passed 151 tests without skips. Release digest
+and native scoring contracts are unchanged. This does not establish research model
+quality, native semantic parity or official trajectory-metric validity.

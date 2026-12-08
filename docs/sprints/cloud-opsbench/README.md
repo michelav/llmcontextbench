@@ -204,3 +204,69 @@ relative error of -19.78% and largest underestimate of 35.04%. The estimate is
 retained with estimated provenance. The encoding remains an explicit reference
 choice pending study model selection. Validation passed 519 offline tests and
 verified the updated uv2nix environment and lock consistency.
+
+## Approved common canonical evidence implementation
+
+Michel authorized Option 1 in this session: derive a common public evidence corpus
+from the pinned upstream Suite conversion and use it for inline, local functions
+and remote MCP. This supersedes the native-only storage decision for a new release
+family. Native releases retain their historical interpretation.
+
+The new private manifest marker is `evidenceMode: suite-canonical-v1` within manifest
+schema 2. The dataset versions are `suite-canonical-pilot-v1` and
+`suite-canonical-full-v1`. Canonical files map public relative paths to UTF-8 text.
+Compressed logs are decoded, source case identifiers become opaque instance IDs,
+and public alerts omitted by the upstream converter are retained as `alerts.json`.
+Private native metadata and milestone labels support existing task binding and
+outcome scoring. They remain outside the canonical corpus.
+
+The first implementation exposes `ListEvidence` and `ReadEvidence` with pagination
+through one backend shared by local functions and routed MCP. Inline serializes
+the entire same corpus. This explicitly selects generic retrieval operations for
+complete access; the specialized Suite tools are not the delivered catalog. Missing
+paths return `not_captured`. Public schemas and tool descriptions define page limits.
+
+Acceptance requires upstream conversion verification, complete reconstruction of
+all canonical files through local pagination, HTTP MCP parity, normal runtime and
+CLI planning checks, and regressions for native packages. Official trajectory
+metrics require a separate validation because the operation vocabulary changes.
+The guarantee concerns access to the canonical corpus. Conversion fidelity to all
+native source semantics and diagnoses must be interpreted with the converter's
+recorded omissions and transformations.
+
+Option 1 acceptance published both canonical releases. Full conversion verified all
+754 incidents and complete paginated retrieval of 86,074 files. The common corpus
+provides identical evidence access through inline and local functions, with MCP
+parity tested through the real HTTP SDK. The catalog is the two generic retrieval
+operations described above. Twelve unsupported Kubernetes commands with `-l <none>`
+across three incidents remain recorded conversion omissions. Complete native
+semantic preservation and diagnostic quality relative to the native benchmark are
+unverified. The tool README records digests, checks and reproduction commands.
+
+## Canonical diagnostic surfaces delivered
+
+Implemented the authorized diagnostic/evidence separation over the canonical public
+map. Local functions and MCP share handlers; the mixed diagnostic catalog has eight
+operations, with two source operations in the Boutique-only example. Full context
+remains the inline surface. Server routes enforce each named surface for discovery
+and calls; the original native endpoint and releases remain compatible.
+
+The maintainer approved the canonical log projection: last 50 timestamped records
+and separately last 50 untimed lines per current/previous/proxy source. Native order
+cannot be reconstructed. GetErrorLogs summaries and GetClusterConfiguration were
+not preserved and are excluded, without fabricated replacements.
+
+Acceptance: 151 offline tests passed, including native scoring/tools, SDK/ASGI
+isolation and parity, runtime/adaptive execution, provider payload URLs and installed
+CLI planning. Full deterministic verification covered 754 incidents and 402,591 calls;
+all 86,074 evidence files were reconstructed. Diagnostic verification includes 7,692
+sampled Kubernetes outputs, 449,319/8,685,670 timestamped log records and
+296,157/584,150 untimed canonical lines. Other implemented families were exhaustively
+checked, including 20,900 code files through the optional Boutique extension.
+
+Artifacts: `outputs/cloud-opsbench/surfaces-pilot-v2`, `surfaces-full-v2` and
+`surfaces-validation-v1`. The release digest is unchanged. See the
+[contract matrix and detailed report](../../../tools/cloud_opsbench/CANONICAL_SURFACES.md).
+Native provider networking, arbitrary native-provider subfilters, diagnostic quality
+and official trajectory metrics remain unverified. Existing CA/FA/JRA still score
+final answers. No real model calls, release changes, dependencies or commits occurred.
