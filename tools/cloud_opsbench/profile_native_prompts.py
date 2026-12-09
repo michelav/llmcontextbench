@@ -29,7 +29,7 @@ class CaptureModel(ModelAdapter):
         return ModelResponse(text='offline capture')
 
 
-def capture(package, identifier, strategy):
+def capture(package, identifier, strategy, operations=None):
     task_id = 'diagnose_root_cause'
     task = package.get_task(task_id)
     parameters = package.get_task_instance(identifier, task_id)['parameters']
@@ -41,7 +41,7 @@ def capture(package, identifier, strategy):
     result = runtime.execute(RuntimeRequest(
         task=question, task_id=task_id, instance_id=identifier, provider='mock', model_name='mock',
         configuration=ProvisioningConfiguration(strategy=strategy, representation='json', surface='full'),
-        surface_spec={}, params={}))
+        surface_spec={} if operations is None else {'operations': operations}, params={}))
     if result.ai_result.error:
         raise ValueError(result.ai_result.error)
     return model.model_input, model.request
@@ -68,6 +68,17 @@ def profile(root: Path, output: Path, upstream: Path | None = None, encoding: st
         tokenizer_version = importlib.metadata.version('tiktoken')
     package = CloudOpsBenchDatasetAdapter(root, upstream_root=upstream)
     manifest = json.loads((root / 'cloudopsbench.manifest.json').read_text())
+    canonical = bool(manifest.get('evidenceMode'))
+    variants = [('inline', 'full', None)]
+    if canonical:
+        from ctxbench.adapters.cloud_opsbench.diagnostic import DIAGNOSTIC_OPERATIONS
+        operations = list(DIAGNOSTIC_OPERATIONS)
+        if manifest['evidenceMode'] == 'suite-canonical-v2':
+            operations += ['GetErrorLogs', 'GetClusterConfiguration']
+        variants += [('local_function', 'diagnostic', operations),
+                     ('local_function', 'evidence', ['ListEvidence', 'ReadEvidence'])]
+    elif upstream:
+        variants.append(('local_function', 'full', None))
     output.parent.mkdir(parents=True, exist_ok=True)
     groups = defaultdict(list)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.profile-') as temporary:
@@ -79,8 +90,13 @@ def profile(root: Path, output: Path, upstream: Path | None = None, encoding: st
                 native = root / 'benchmark' / key
                 family_bytes = {family: sum(p.stat().st_size for p in (native / family).rglob('*') if p.is_file())
                                 for family in ('raw_data', 'code')}
-                for strategy in (['inline', 'local_function'] if upstream else ['inline']):
-                    model_input, request = capture(package, identifier, strategy)
+                if canonical:
+                    family_bytes = defaultdict(int)
+                    for path, text in package.get_context(identifier, 'diagnose_root_cause').content.items():
+                        family = 'code' if path.startswith('code/') else 'logs' if path == 'logs.raw.json' else 'other'
+                        family_bytes[family] += len(text.encode('utf-8'))
+                for strategy, surface, operations in variants:
+                    model_input, request = capture(package, identifier, strategy, operations)
                     schemas = json.dumps([tool.model_dump(mode='json') for tool in model_input.tools],
                                          ensure_ascii=False, sort_keys=True)
                     components = {'system': model_input.system_instruction or '', 'prompt': model_input.prompt,
@@ -93,7 +109,7 @@ def profile(root: Path, output: Path, upstream: Path | None = None, encoding: st
                         texts.append(schemas)
                     tokens = sum(len(tokenizer.encode(text, disallowed_special=())) for text in texts) if tokenizer else None
                     row = {'instanceId': identifier, 'system': key.split('/')[0], 'category': key.split('/')[1],
-                           'strategy': strategy, 'familyBytes': family_bytes, **sizes,
+                           'strategy': strategy, 'surface': surface, 'familyBytes': family_bytes, **sizes,
                            'toolCount': len(model_input.tools), 'initialContentBytes': len(content),
                            'initialContentSha256': hashlib.sha256(content).hexdigest(),
                            'bytesProvenance': 'measured', 'promptTokens': None,
@@ -104,12 +120,12 @@ def profile(root: Path, output: Path, upstream: Path | None = None, encoding: st
                            'feasibility': 'unknown'}
                     stream.write(json.dumps(row) + '\n')
                     for dimension in ('all', row['system'], row['system'] + '/' + row['category']):
-                        groups[(dimension, strategy)].append(row)
+                        groups[(dimension, strategy, surface)].append(row)
                 if index % 50 == 0:
                     print(f'Profiled {index}/{len(manifest["instances"])} incidents', flush=True)
         summary = []
-        for (group, strategy), records in sorted(groups.items()):
-            summary.append({'group': group, 'strategy': strategy,
+        for (group, strategy, surface), records in sorted(groups.items()):
+            summary.append({'group': group, 'strategy': strategy, 'surface': surface,
                             **stats([r['initialContentBytes'] for r in records]),
                             'initialContentTokens': stats([r['initialContentTokens'] for r in records]) if tokenizer else None,
                             'bytesPer4TokensEstimated': stats([r['bytesPer4TokensEstimated'] for r in records])})
@@ -117,7 +133,8 @@ def profile(root: Path, output: Path, upstream: Path | None = None, encoding: st
         sources = ['src/ctxbench/runtime/runtime.py', 'src/ctxbench/ai/strategies/inline.py',
                    'src/ctxbench/ai/strategies/client_tools.py', 'src/ctxbench/adapters/cloud_opsbench/package.py']
         repo = Path(__file__).resolve().parents[2]
-        provenance = {'datasetDigest': tree_digest(root), 'profilerSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        provenance = {'profileSchemaVersion': 2, 'familyBytesScope': 'canonical UTF-8 text' if canonical else 'native files',
+                      'datasetDigest': tree_digest(root), 'profilerSha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                       'sourceHashes': {p: hashlib.sha256((repo / p).read_bytes()).hexdigest() for p in sources},
                       'scope': 'initial generic ModelInput before provider serialization',
                       'tokenizer': {'encoding': encoding, 'version': tokenizer_version} if tokenizer else None,

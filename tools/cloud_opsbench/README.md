@@ -713,3 +713,17 @@ logs are preserved byte for byte. Construction took 594.53 s and verification
 `outputs/cloud-opsbench/canonical-v2-full-validation/` for local acceptance artifacts.
 MCP/runtime coverage remains the prior 115-test pilot suite; full parity runs local
 functions. Model quality and official trajectory metrics remain unverified.
+
+## Canonical v2 prompt profile and real-provider smoke preparation
+
+The profiler supports canonical releases without an upstream tool dependency and
+separates full inline, common diagnostic functions and evidence functions. Derived
+profile schema 2 adds `surface` and reports canonical UTF-8 family sizes rather than
+native-directory sizes for canonical releases. Token counts remain generic initial
+content counts; provider framing and full tool trajectories are not measured.
+
+See [the small real-pilot guide](CANONICAL-V2-REAL-PILOT.md) for the complete profile,
+deterministic two-system selection, GPT-5.4 nano definition, mock validation, staged
+execution and acceptance criteria. `prepare_canonical_v2_pilot.py` writes definitions
+and selection provenance only; it never executes paid providers. This is a technical
+readiness sample, not a representative quality comparison.

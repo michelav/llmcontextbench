@@ -310,3 +310,17 @@ still target the mock pilot); compare static/adaptive policies; validate provide
 networking and trace completeness; establish official trajectory-metric parity.
 The verified query set for the three v2 operations does not establish equivalence
 of the entire native environment. Budgeted inline remains phase 2.
+
+## Canonical v2 profiling and small real-pilot preparation
+
+The offline profiler now separates inline/full, local-function/diagnostic and
+local-function/evidence for canonical releases. It measures actual runtime-rendered
+initial content and derives reference encoding counts. Profile schema 2 records the
+surface and canonical UTF-8 family bytes; provider framing and total investigation
+usage remain unavailable offline. Native profiling remains supported.
+
+The [real-pilot guide](../../../tools/cloud_opsbench/CANONICAL-V2-REAL-PILOT.md)
+defines two incidents selected by smallest initial prompt per system, six tool trials plus one eligible Boutique inline trial,
+GPT-5.4 nano, bounded tool steps, deterministic scoring and explicit readiness
+criteria. Selection excludes fault labels and does not claim representativeness.
+Provider execution and real diagnostic quality remain pending.
