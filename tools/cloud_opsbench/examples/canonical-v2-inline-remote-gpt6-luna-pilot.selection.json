@@ -1,0 +1,29 @@
+{
+  "seed": 20261208,
+  "population": "Boutique incidents whose full inline initial content is <=256000 o200k_base tokens",
+  "eligibleCount": 130,
+  "selectedCount": 3,
+  "selection": "uniform sample without replacement from eligible opaque instance IDs, then sorted by ID",
+  "profile": "outputs/cloud-opsbench/canonical-v2-prompts-o200k/initial-inputs.jsonl",
+  "profileDatasetDigest": "84f969366c1f674bd840cfbace5fe91e619ec603865e823d586bf9f3001d6257",
+  "cases": [
+    {
+      "instanceId": "incident-0f3c73865623a10f49d66f97cd8b4068cd56205cd6353ce096cb0c47ec28df56",
+      "initialContentTokens": 174509
+    },
+    {
+      "instanceId": "incident-4d5cb61e3d59ccb8cec80e94578578679a93865064e426f714317342464a00b9",
+      "initialContentTokens": 174221
+    },
+    {
+      "instanceId": "incident-a57d123821f3b8dcede410e3f4fefd57e4eaad733a9ef9ccb7dc587ccf12225f",
+      "initialContentTokens": 180546
+    }
+  ],
+  "configurations": [
+    "inline",
+    "remote"
+  ],
+  "maxSteps": 20,
+  "maxStepsRationale": "The pilot plan fixes a 20-step execution budget across cases; record any run that reaches the limit as incomplete."
+}

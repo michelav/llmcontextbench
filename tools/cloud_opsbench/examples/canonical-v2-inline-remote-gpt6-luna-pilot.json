@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 3,
+  "kind": "benchmark",
+  "id": "cloud-opsbench-canonical-v2-inline-remote-gpt6-luna-pilot",
+  "dataset": {
+    "id": "ctxbench/cloud-opsbench",
+    "version": "suite-canonical-full-v2",
+    "root": "/home/michel/repos/doutorado/llmcontextbench/datasets/cloud-opsbench/suite-canonical-full-v2"
+  },
+  "models": {
+    "answer": {
+      "provider": "openai",
+      "name": "gpt-6-luna",
+      "modelParams": {
+        "max_output_tokens": 4096,
+        "reasoning": {
+          "effort": "low"
+        }
+      }
+    }
+  },
+  "surfaces": {
+    "full": {
+      "type": "full_context"
+    },
+    "diagnostic": {
+      "type": "operations",
+      "operations": [
+        "GetAlerts",
+        "GetResources",
+        "DescribeResource",
+        "GetAppYAML",
+        "GetRecentLogs",
+        "CheckServiceConnectivity",
+        "GetServiceDependencies",
+        "CheckNodeServiceStatus",
+        "GetErrorLogs",
+        "GetClusterConfiguration"
+      ]
+    },
+    "evidence": {
+      "type": "operations",
+      "operations": ["ListEvidence", "ReadEvidence"]
+    }
+  },
+  "configurations": {
+    "inline": {
+      "strategy": "inline",
+      "representation": "json",
+      "surface": "full"
+    },
+    "remote": {
+      "strategy": "remote_mcp",
+      "representation": "json",
+      "surface": "diagnostic"
+    }
+  },
+  "scope": {
+    "tasks": ["diagnose_root_cause"],
+    "instances": [
+      "incident-0f3c73865623a10f49d66f97cd8b4068cd56205cd6353ce096cb0c47ec28df56",
+      "incident-4d5cb61e3d59ccb8cec80e94578578679a93865064e426f714317342464a00b9",
+      "incident-a57d123821f3b8dcede410e3f4fefd57e4eaad733a9ef9ccb7dc587ccf12225f"
+    ]
+  },
+  "candidates": [["answer", "inline"], ["answer", "remote"]],
+  "execution": {
+    "options": {
+      "max_steps": 20,
+      "mcp_server": {
+        "transport": "streamable_http",
+        "server_url": "http://127.0.0.1:8000/incidents/{instance_id}/surfaces/diagnostic/mcp",
+        "server_label": "cloud-opsbench"
+      }
+    },
+    "repeats": 1
+  },
+  "evaluation": {
+    "enabled": true
+  },
+  "output": "outputs/cloud-opsbench/canonical-v2-inline-remote-gpt6-luna-pilot/runs",
+  "trace": {
+    "enabled": true,
+    "writeFiles": true,
+    "save_raw_response": true,
+    "save_tool_calls": true,
+    "save_usage": true,
+    "save_errors": true
+  }
+}

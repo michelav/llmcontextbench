@@ -8,19 +8,23 @@ import json
 
 from ctxbench.ai.models.base import ToolSpec
 
-OPERATIONS = ('GetRecentLogs', 'GetErrorLogs', 'GetClusterConfiguration')
+NATIVE_OPERATIONS = ('GetRecentLogs', 'GetErrorLogs', 'GetClusterConfiguration')
 SPECS = [ToolSpec(
     name=name,
     description=description + ' Returns the original observation text, including absence messages.',
     input_schema={'type': 'object', 'properties': properties, 'required': list(properties),
                   'additionalProperties': False},
 ) for name, description, properties in (
-    ('GetRecentLogs', 'Last 50 nonblank entries per current/previous/proxy source, in snapshot order with original timestamp text.',
+    ('GetRecentLogs', 'Retrieves captured recent container logs for a Kubernetes service. If the service name is unknown, first call GetResources with resource_type="services" in the incident namespace and use an exact service NAME from its result; do not use a pod name. The server validates whether the selected service supports this operation. Returns the original captured observation; at most 50 records per current, previous, and proxy source.',
      {'namespace': {'type': 'string'}, 'service_name': {'type': 'string'}}),
-    ('GetErrorLogs', 'Read the captured upstream error summary; no new error grouping is computed.',
+    ('GetErrorLogs', 'Retrieves the captured statistical summary of application error logs for a Kubernetes service. If the service name is unknown, first call GetResources with resource_type="services" in the incident namespace and use an exact service NAME from its result; do not use a pod name. The server validates whether the selected service supports this operation.',
      {'namespace': {'type': 'string'}, 'service_name': {'type': 'string'}}),
-    ('GetClusterConfiguration', 'Read the captured upstream cluster configuration.', {}),
+    ('GetClusterConfiguration', 'Retrieves the captured holistic cluster configuration, including nodes, taints, conditions, allocatable resources, and labels.', {}),
 )]
+
+# v2 adds exact native-observation renderers while retaining the common diagnostic
+# catalog. This keeps the default surface aligned with the upstream operation set.
+OPERATIONS = NATIVE_OPERATIONS
 
 
 class NativeObservationReader:
@@ -35,6 +39,17 @@ class NativeObservationReader:
         self.namespace = contract['namespace']
         self.system = contract['system']
         self.services = sorted(contract['logServices'])
+        # Keep the per-incident allowlist server-side. The model discovers services
+        # through GetResources instead of receiving this catalog in the tool schema.
+        self.specs = [ToolSpec(
+            name=spec.name,
+            description=spec.description,
+            input_schema={**spec.input_schema,
+                'properties': {**spec.input_schema.get('properties', {}), **(
+                     {'namespace': {'type': 'string', 'const': self.namespace},
+                     'service_name': {'type': 'string'}}
+                    if spec.name in {'GetRecentLogs', 'GetErrorLogs'} else {})}},
+        ) for spec in SPECS]
 
     def read(self, path):
         if path not in self._decoded:

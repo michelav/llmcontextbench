@@ -20,7 +20,7 @@ def corpus(marker='a'):
         'case.json': {'namespace': 'public'}, 'alerts.json': [marker],
         'kubernetes.json': {key: {'stdout': 'NAME\npod-a', 'evidence': 'captured command'}},
         'probes.json': [{'namespace': 'public', 'service_name': 'api', 'port': 80, 'status': 'failed', 'stdout': 'Connection Failed'}],
-        'units.json': [{'node': 'worker', 'unit': 'kubelet', 'stdout': marker}],
+        'units.json': [{'node': 'worker-01', 'unit': 'kubelet', 'stdout': marker}],
         'topology.json': {'edges': [{'caller': 'web', 'callee': 'api'}]},
         'manifests.json': [{'kind': 'Deployment', 'namespace': 'public', 'name': 'api', 'path': 'manifests/api.yaml', 'evidence': 'GetAppYAML:{"app_name":"api"}'}],
     }
@@ -53,7 +53,7 @@ def test_independent_content_and_missing_semantics(monkeypatch):
     assert logs['untimed'] == ['untimed'] * 50
     assert call(service, 'CheckServiceConnectivity', {'namespace': 'public', 'service_name': 'api', 'port': 80})['records'][0]['status'] == 'failed'
     assert call(service, 'CheckServiceConnectivity', {'namespace': 'public', 'service_name': 'api', 'port': 81})['status'] == 'not_captured'
-    assert call(service, 'CheckNodeServiceStatus', {'node_name': 'worker', 'service_name': 'kubelet'})['records'][0]['stdout'] == 'a'
+    assert call(service, 'CheckNodeServiceStatus', {'node_name': 'worker-01', 'service_name': 'kubelet'})['records'][0]['stdout'] == 'a'
     assert call(service, 'GetServiceDependencies', {'service_name': 'api'})['edges'] == [{'caller': 'web', 'callee': 'api'}]
     assert call(service, 'GetServiceDependencies', {'service_name': 'absent'})['status'] == 'empty'
     assert call(service, 'ListCodeFiles', {'app_name': 'api'})['files'] == ['main.py']

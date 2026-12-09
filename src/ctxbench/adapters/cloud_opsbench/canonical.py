@@ -28,7 +28,12 @@ class CanonicalToolService:
             'ReadEvidence': {'path': {'type': 'string'}, 'offset': {'type': 'integer', 'minimum': 0},
                              'limit': {'type': 'integer', 'minimum': 1, 'maximum': 16000}},
         }
-        diagnostics = {spec.name: spec for spec in diagnostic_specs(content, format_version=format_version)}
+        diagnostics = {spec.name: spec for spec in diagnostic_specs(content, format_version=1)}
+        self.native_reader = None
+        if format_version == 2:
+            from .diagnostic_v2 import NativeObservationReader
+            self.native_reader = NativeObservationReader(content)
+            diagnostics.update({spec.name: spec for spec in self.native_reader.specs})
         names = [*schemas, *diagnostics] if allowed_operations is None else list(allowed_operations)
         if not names or len(names) != len(set(names)) or set(names) - (schemas.keys() | diagnostics.keys()):
             raise ValueError('Invalid canonical operation filter')
@@ -38,10 +43,6 @@ class CanonicalToolService:
             input_schema={'type': 'object', 'properties': schemas[name],
                           'required': ['path'] if name == 'ReadEvidence' else [], 'additionalProperties': False}) for name in names]
         self.reader = DiagnosticReader(content)
-        self.native_reader = None
-        if format_version == 2:
-            from .diagnostic_v2 import NativeObservationReader
-            self.native_reader = NativeObservationReader(content)
         self.validators = {s.name: Draft202012Validator(s.input_schema) for s in self.specs}
         self.closed = False
 

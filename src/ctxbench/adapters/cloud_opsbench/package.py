@@ -14,6 +14,68 @@ from ctxbench.dataset.validation import validate_package
 
 TASK_ID = "diagnose_root_cause"
 
+# Public output taxonomy from the pinned upstream runtime/contracts.py. Keep target
+# requirements beside each root-cause label so the response contract is explicit.
+_ROOT_CAUSE_GUIDANCE = """
+- namespace_cpu_quota_exceeded (Requires Target: NAMESPACE): CPU resource quota exceeded
+- namespace_memory_quota_exceeded (Requires Target: NAMESPACE): memory resource quota exceeded
+- namespace_pod_quota_exceeded (Requires Target: NAMESPACE): Pod count quota exceeded
+- namespace_service_quota_exceeded (Requires Target: NAMESPACE): Service count quota exceeded
+- namespace_storage_quota_exceeded (Requires Target: NAMESPACE): storage resource quota exceeded
+- missing_service_account (Requires Target: APP): missing ServiceAccount
+- node_cordon_mismatch (Requires Target: APP): Pod cannot be scheduled because the node is cordoned
+- node_affinity_mismatch (Requires Target: APP): node affinity configuration mismatch
+- node_selector_mismatch (Requires Target: APP): node selector mismatch
+- pod_anti_affinity_conflict (Requires Target: APP): Pod anti-affinity rule conflict
+- taint_toleration_mismatch (Requires Target: APP): taint and toleration mismatch
+- cpu_capacity_mismatch (Requires Target: APP): insufficient node CPU capacity
+- memory_capacity_mismatch (Requires Target: APP): insufficient node memory capacity
+- node_network_delay (Requires Target: NODE): excessive node network latency
+- node_network_packet_loss (Requires Target: NODE): node network packet loss
+- containerd_unavailable (Requires Target: NODE): containerd unavailable
+- kubelet_unavailable (Requires Target: NODE): kubelet unavailable
+- kube_proxy_unavailable (Requires Target: NODE): kube-proxy unavailable
+- kube_scheduler_unavailable (Requires Target: NODE): kube-scheduler unavailable
+- image_registry_dns_failure (Requires Target: APP): image registry DNS resolution failure
+- incorrect_image_reference (Requires Target: APP): incorrect image reference
+- missing_image_pull_secret (Requires Target: APP): missing image pull secret
+- pvc_selector_mismatch (Requires Target: APP): PVC selector mismatch
+- pvc_storage_class_mismatch (Requires Target: APP): PVC storage class mismatch
+- pvc_access_mode_mismatch (Requires Target: APP): PVC access mode mismatch
+- pvc_capacity_mismatch (Requires Target: APP): PVC capacity mismatch
+- pv_binding_occupied (Requires Target: APP): PV binding already occupied
+- volume_mount_permission_denied (Requires Target: APP): volume mount permission denied
+- container_memory_limit_too_low (Requires Target: APP): process killed due to low memory configuration
+- liveness_probe_incorrect_protocol (Requires Target: APP): incorrect liveness probe protocol
+- liveness_probe_incorrect_port (Requires Target: APP): incorrect liveness probe port
+- liveness_probe_incorrect_timing (Requires Target: APP): incorrect liveness probe timing configuration
+- readiness_probe_incorrect_protocol (Requires Target: APP): incorrect readiness probe protocol
+- readiness_probe_incorrect_port (Requires Target: APP): incorrect readiness probe port
+- service_selector_mismatch (Requires Target: APP): Service selector mismatch
+- service_port_mapping_mismatch (Requires Target: APP): incorrect Service port mapping
+- service_protocol_mismatch (Requires Target: APP): incorrect Service protocol configuration
+- service_env_var_address_mismatch (Requires Target: APP): incorrect service address environment variable configuration
+- pod_cpu_overload (Requires Target: APP): excessive Pod CPU load
+- pod_network_delay (Requires Target: APP): excessive Pod network latency
+- service_sidecar_port_conflict (Requires Target: APP): sidecar port conflict
+- service_dns_resolution_failure (Requires Target: APP): service DNS resolution failure
+- mysql_invalid_credentials (Requires Target: APP): invalid MySQL credentials
+- mysql_invalid_port (Requires Target: APP): incorrect MySQL port
+- missing_secret_binding (Requires Target: APP): missing Secret binding
+- db_connection_exhaustion (Requires Target: APP): database connections exhausted
+- db_readonly_mode (Requires Target: APP): database in read-only mode
+- gateway_misrouted (Requires Target: APP): incorrect gateway routing
+- deployment_zero_replicas (Requires Target: APP): Deployment replica count is 0
+- code_busy_loop (Requires Target: APP): application code contains a CPU-intensive busy loop
+- code_memory_leak (Requires Target: APP): application code leaks memory or retains data unexpectedly
+- code_artificial_delay (Requires Target: APP): application code introduces artificial latency or blocking delay
+- code_excessive_file_reads (Requires Target: APP): application code performs excessive file reads
+- code_excessive_file_writes (Requires Target: APP): application code performs excessive file writes
+- code_wrong_return (Requires Target: APP): application code returns an incorrect value or wrong response
+- code_missing_parameter (Requires Target: APP): application code omits a required parameter in a call/request
+- code_wrong_argument_order (Requires Target: APP): application code passes arguments in the wrong order
+""".strip()
+
 
 class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
     """Read native snapshots using private, release-scoped instance bindings."""
@@ -130,18 +192,44 @@ class CloudOpsBenchDatasetAdapter(LocalDatasetPackage):
                                task_instance=self.get_task_instance(instance_id, task_id))
 
     def dataset_instructions(self) -> str:
-        instructions = ("Diagnose the faulty component and root cause using the available evidence. "
-                "Return JSON with top_3_predictions ordered by confidence. Each prediction must contain "
-                "fault_object and root_cause. Use a canonical root_cause label exactly as listed. "
-                "Only the first prediction is scored. Canonical root_cause vocabulary: "
-                + json.dumps(self._manifest["rootCauseVocabulary"], ensure_ascii=False))
+        vocabulary = set(self._manifest["rootCauseVocabulary"])
+        guidance_labels = {line.split(" ", 2)[1] for line in _ROOT_CAUSE_GUIDANCE.splitlines()}
+        if vocabulary != guidance_labels:
+            raise ValueError("Canonical root-cause vocabulary differs from the upstream output contract")
+        instructions = (
+            "Investigate the incident using evidence from this task. Your primary diagnosis must "
+            "identify both the most likely root cause and its victim object. The victim object's "
+            "kind must match the Requires Target category for the selected root cause. Use one of "
+            "these exact fault_object formats: APP -> app/<application-service-name>; "
+            "NODE -> node/<node-name>; NAMESPACE -> namespace/<namespace-name>. For APP names, "
+            "use the exact service NAME observed in the evidence; when using tools and the name is "
+            "unknown, call GetResources(resource_type=\"services\", namespace=...) and use its "
+            "NAME column. For NODE names, use an observed node name. Use the namespace from the "
+            "incident statement for a NAMESPACE target. Do not use a Pod name as an APP fault_object.\n\n"
+            "Choose root_cause exactly from this vocabulary and honor its required target:\n"
+            f"{_ROOT_CAUSE_GUIDANCE}\n\n"
+            "Return exactly three predictions in descending confidence order. Rank 1 is the "
+            "primary diagnosis and is the only prediction scored for correctness; its fault_object "
+            "and root_cause must both match the expected labels. Rank 2 and Rank 3 are plausible "
+            "alternatives based on evidence already collected; do not make extra tool calls only "
+            "to improve those alternatives. Once Rank 1 is supported by sufficient evidence, stop "
+            "investigating and return the final answer. Do not infer unavailable evidence.\n\n"
+            "Return one strict JSON object in this format:\n"
+            '{"key_evidence_summary":"<concise evidence for Rank 1>",'
+            '"top_3_predictions":['
+            '{"rank":1,"fault_object":"<APP|NODE|NAMESPACE>/<name>","root_cause":"<exact label>"},'
+            '{"rank":2,"fault_object":"<APP|NODE|NAMESPACE>/<name>","root_cause":"<exact label>"},'
+            '{"rank":3,"fault_object":"<APP|NODE|NAMESPACE>/<name>","root_cause":"<exact label>"}]}')
         if self._manifest.get("evidenceMode") in {"suite-canonical-v1", "suite-canonical-v2"}:
-            instructions += (" Evidence consists of text files addressed by relative paths. "
-                             "Missing paths indicate unavailable capture. Use recorded observations "
-                             "as evidence of failures. The evidence surface can retrieve every file completely by pagination. Paginated access can retrieve every file completely.")
+            instructions += (" Evidence is a public incident snapshot. An unavailable or uncaptured "
+                             "observation is not proof that a condition is absent. Base conclusions on "
+                             "observations returned for this incident; do not assume access to a live cluster.")
         if self._manifest.get("evidenceMode") == "suite-canonical-v2":
-            instructions += (" Recent logs retain snapshot order and original timestamps. "
-                             "GetRecentLogs, GetErrorLogs and GetClusterConfiguration return native observation text.")
+            instructions += (" Use the available functions to inspect evidence when they are provided. "
+                             "Read each function's description and argument schema; use exact resource and "
+                             "service names from observed evidence, correct invalid arguments using tool "
+                             "feedback, and stop investigating when evidence supports a concise diagnosis. "
+                             "Return the required JSON directly, without commentary outside it.")
         return instructions
 
     def tool_provider(self, *, instance_id: str, allowed_operations=None):

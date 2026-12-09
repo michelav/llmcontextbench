@@ -176,6 +176,12 @@ offline acessam a fonte nativa. Inline e evidence podem recuperar a mesma inform
 GetRecentLogs mantém o limite original de 50 entradas não vazias por fonte, com os
 cabeçalhos originais; o histórico completo continua disponível por evidence.
 
+Os serviços permitidos para logs continuam no contrato para validação do servidor,
+mas não são enviados como enum nos schemas MCP. Quando precisar escolher um serviço,
+o modelo deve descobri-lo pela ferramenta `GetResources(resource_type="services")`
+no namespace do incidente e usar o valor exato da coluna `NAME`. O servidor mantém
+a validação upstream e pode devolver os nomes aceitos em uma resposta de erro.
+
 As três ferramentas v2 retornam o texto nativo, incluindo a representação Python
 usada pelo executor para listas/dicionários e as mensagens de ausência. Elas não
 retornam o envelope JSON usado pelas outras operações diagnósticas. O schema

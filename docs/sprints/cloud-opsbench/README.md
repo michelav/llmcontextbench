@@ -1,5 +1,8 @@
 # Cloud-OpsBench integration plan
 
+Current continuation guidance (2026-12-08): [next steps and execution instructions](NEXT-STEPS.md).
+The milestones below retain their historical status; later approvals and deliveries supersede earlier pending items.
+
 Initial proposal on 2026-12-03. The first study asks whether choosing a context provisioning strategy before each incident reduces token use or latency while preserving joint root cause accuracy. One adaptive request represents one incident. Tool calls belong to the selected candidate's investigation. The policy makes its next decision at the next request.
 
 ## Scope and maintainer approval

@@ -58,6 +58,7 @@ def generate_runspecs(
     configurations = experiment.factors["configuration"]
     output_root = str((Path(base_dir) / experiment.output).resolve())
     draft_specs: list[dict[str, Any]] = []
+    resolved_surfaces: dict[str, Any] = {}
     for instance_id in instance_ids:
         for task_id in tasks:
             task = dataset_package.get_task(task_id)
@@ -79,8 +80,11 @@ def generate_runspecs(
                     if experiment.selectedCandidates and (model_id, configuration_id) not in experiment.selectedCandidates:
                         continue
                     configuration = experiment.configurations[configuration_id]
-                    surface_declaration = experiment.surfaces[configuration.surface]
-                    resolved_surface = dataset_package.resolve_surface(surface_declaration)
+                    surface_id = configuration.surface
+                    if surface_id not in resolved_surfaces:
+                        surface_declaration = experiment.surfaces[surface_id]
+                        resolved_surfaces[surface_id] = dataset_package.resolve_surface(surface_declaration)
+                    resolved_surface = resolved_surfaces[surface_id]
                     strategy_name = configuration.strategy
                     representation = configuration.representation
                     params = {**experiment.executionOptions, **resolve_params(experiment, model_name, model_id=model_id)}
