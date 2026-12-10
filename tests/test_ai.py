@@ -1777,3 +1777,88 @@ def test_engine_classifies_context_overflow_whose_token_count_contains_429():
     result = Engine().execute(request)
     assert "429" in result.error
     assert _error_category(result) == "context_overflow"
+
+
+@pytest.mark.parametrize("provider", ["claude", "gemini"])
+def test_provider_adapters_preserve_three_round_tool_history(monkeypatch, provider):
+    from ctxbench.ai.models.base import AIRequest, ModelInput, ToolCall, ToolResult, ToolSpec
+
+    from types import SimpleNamespace as NS
+
+    request = AIRequest(
+        question="Use all evidence", context="", provider_name=provider, model_name="offline",
+        strategy_name="local_function", context_representation="json",
+    )
+    tool = ToolSpec(name="lookup", input_schema={"type": "object"})
+    responses = []
+    for call_id, query in (("call-a", "A"), ("call-b", "B"), (None, None)):
+        if provider == "claude":
+            content = ([NS(type="tool_use", id=call_id, name="lookup", input={"query": query})]
+                       if query is not None else [NS(type="text", text="final")])
+            responses.append(NS(content=content, usage=None))
+        else:
+            parts = ([NS(function_call=NS(id=call_id, name="lookup", args={"query": query}))]
+                     if query is not None else [NS(text="final")])
+            responses.append(NS(candidates=[NS(content=NS(role="model", parts=parts))]))
+
+    payloads = []
+    def invoke(**payload):
+        payloads.append(payload)
+        return responses[len(payloads) - 1]
+
+    if provider == "claude":
+        adapter = ClaudeModel()
+        monkeypatch.setattr(adapter, "_create_client", lambda: NS(beta=NS(messages=NS(create=invoke))))
+    else:
+        adapter = GeminiModel()
+        monkeypatch.setattr(adapter, "_create_client", lambda: NS(models=NS(generate_content=invoke)))
+        monkeypatch.setattr(adapter, "_sdk_types", lambda: None)
+
+    model_input = ModelInput(prompt="Use all evidence", tools=[tool])
+    first = adapter.generate(model_input, request)
+    model_input = ModelInput(prompt="Use all evidence", tools=[tool],
+        previous_tool_calls=first.requested_tool_calls,
+        tool_results=[ToolResult(name="lookup", tool_call_id="call-a", content="evidence-A")],
+        continuation_state=first.continuation_state)
+    second = adapter.generate(model_input, request)
+    model_input = ModelInput(prompt="Use all evidence", tools=[tool],
+        previous_tool_calls=second.requested_tool_calls,
+        tool_results=[ToolResult(name="lookup", tool_call_id="call-b", content="evidence-B")],
+        continuation_state=second.continuation_state)
+    adapter.generate(model_input, request)
+
+    third_payload = payloads[2]
+    transcript = json.dumps(third_payload.get("messages", third_payload.get("contents")), default=str)
+    assert transcript.count("Use all evidence") == 1
+    assert transcript.count("evidence-A") == 1
+    assert transcript.count("evidence-B") == 1
+    assert transcript.index("call-a") < transcript.index("evidence-A")
+    assert transcript.index("evidence-A") < transcript.index("call-b")
+    assert transcript.index("call-b") < transcript.index("evidence-B")
+
+
+def test_openai_continuation_history_is_not_stored_on_shared_adapter(monkeypatch):
+    from ctxbench.ai.models.base import AIRequest, ModelInput
+    from types import SimpleNamespace as NS
+
+    payloads = []
+    responses = [
+        NS(output_text="", output=[NS(type="function_call", name="lookup", call_id="old-call", arguments="{}")]),
+        NS(output_text="fresh answer", output=[]),
+    ]
+
+    def invoke(**payload):
+        payloads.append(payload)
+        return responses[len(payloads) - 1]
+
+    adapter = OpenAIModel()
+    monkeypatch.setattr(adapter, "_create_client", lambda: NS(responses=NS(create=invoke)))
+    request = AIRequest(question="old trial", context="", provider_name="openai", model_name="offline",
+        strategy_name="local_function", context_representation="json")
+    old_response = adapter.generate(ModelInput(prompt="old trial"), request)
+    fresh = AIRequest(question="new trial", context="", provider_name="openai", model_name="offline",
+        strategy_name="local_function", context_representation="json")
+    adapter.generate(ModelInput(prompt="new trial"), fresh)
+
+    assert old_response.continuation_state
+    assert payloads[1]["input"] == "new trial"

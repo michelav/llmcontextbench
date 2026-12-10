@@ -40,7 +40,7 @@ class GeminiModel(ModelAdapter):
             reasoning_tokens=reasoning_tokens,
             duration_ms=duration_ms,
             metadata={"provider": "google", "model": request.model_name},
-            continuation_state=self._build_continuation_state(response),
+            continuation_state=self._build_continuation_state(response, self._build_contents(model_input)),
         )
 
     def _run_async(self, coro: Any) -> Any:
@@ -90,7 +90,7 @@ class GeminiModel(ModelAdapter):
             reasoning_tokens=reasoning_tokens,
             duration_ms=duration_ms,
             metadata=metadata,
-            continuation_state=self._build_continuation_state(response),
+            continuation_state=self._build_continuation_state(response, self._build_contents(model_input)),
         )
 
     def _create_client(self) -> Any:
@@ -159,6 +159,10 @@ class GeminiModel(ModelAdapter):
         return sdk_types.GenerateContentConfig(**config)
 
     def _build_contents(self, model_input: ModelInput) -> Any:
+        history = model_input.continuation_state.get("conversation_contents")
+        if isinstance(history, list):
+            contents = list(history)
+            return self._append_tool_results(contents, model_input)
         if not model_input.previous_tool_calls and not model_input.tool_results and not model_input.continuation_state:
             return model_input.prompt
 
@@ -201,7 +205,11 @@ class GeminiModel(ModelAdapter):
                         ],
                     )
                 )
+        return self._append_tool_results(contents, model_input)
+
+    def _append_tool_results(self, contents: list[Any], model_input: ModelInput) -> list[Any]:
         if model_input.tool_results:
+            sdk_types = self._sdk_types()
             if sdk_types is None:
                 contents.append(
                     {
@@ -335,12 +343,19 @@ class GeminiModel(ModelAdapter):
             }
         return response
 
-    def _build_continuation_state(self, response: Any) -> dict[str, Any]:
+    def _build_continuation_state(self, response: Any, sent_contents: Any = None) -> dict[str, Any]:
         candidates = getattr(response, "candidates", None)
         if isinstance(candidates, list) and candidates:
             content = getattr(candidates[0], "content", None)
             if content is not None:
-                return {"model_content": content}
+                if isinstance(sent_contents, list):
+                    history = list(sent_contents)
+                elif isinstance(sent_contents, str):
+                    history = [self._user_text_content(sent_contents, self._sdk_types())]
+                else:
+                    history = []
+                history.append(content)
+                return {"conversation_contents": history, "model_content": content}
         return {}
 
     def _sdk_types(self) -> Any | None:

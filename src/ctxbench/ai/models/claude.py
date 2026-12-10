@@ -39,7 +39,7 @@ class ClaudeModel(ModelAdapter):
                 "model": request.model_name,
                 **self._extract_native_mcp_metadata(response),
             },
-            continuation_state=self._build_continuation_state(response),
+            continuation_state=self._build_continuation_state(response, payload.get("messages")),
         )
 
     def _create_client(self) -> Any:
@@ -98,11 +98,16 @@ class ClaudeModel(ModelAdapter):
             ]
         else:
             user_content = model_input.prompt
-        messages: list[dict[str, Any]] = [{"role": "user", "content": user_content}]
+        history = model_input.continuation_state.get("conversation_messages")
+        messages: list[dict[str, Any]] = (
+            [dict(message) for message in history if isinstance(message, dict)]
+            if isinstance(history, list)
+            else [{"role": "user", "content": user_content}]
+        )
         assistant_content = model_input.continuation_state.get("assistant_content")
-        if isinstance(assistant_content, list) and assistant_content:
+        if not isinstance(history, list) and isinstance(assistant_content, list) and assistant_content:
             messages.append({"role": "assistant", "content": assistant_content})
-        elif model_input.previous_tool_calls:
+        elif not isinstance(history, list) and model_input.previous_tool_calls:
             messages.append(
                 {
                     "role": "assistant",
@@ -210,11 +215,13 @@ class ClaudeModel(ModelAdapter):
             }
         return response
 
-    def _build_continuation_state(self, response: Any) -> dict[str, Any]:
+    def _build_continuation_state(self, response: Any, sent_messages: Any = None) -> dict[str, Any]:
         content = getattr(response, "content", None)
         normalized = self._normalize_raw_response(content)
         if isinstance(normalized, list):
-            return {"assistant_content": normalized}
+            messages = [dict(message) for message in sent_messages if isinstance(message, dict)] if isinstance(sent_messages, list) else []
+            messages.append({"role": "assistant", "content": normalized})
+            return {"conversation_messages": messages, "assistant_content": normalized}
         return {}
 
     def _merged_params(self, request: AIRequest) -> dict[str, Any]:

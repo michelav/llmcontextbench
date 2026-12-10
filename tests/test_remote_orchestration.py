@@ -113,6 +113,105 @@ def test_two_arms_client_continuation_and_export(tmp_path, monkeypatch):
     assert resolved['orchestrationBudgets']['remote']['limit'] is None
 
 
+@pytest.mark.parametrize('strategy', ['local_function', 'local_mcp', 'remote_mcp'])
+def test_client_tool_loop_keeps_evidence_from_first_round(tmp_path, monkeypatch, strategy):
+    from ctxbench.ai.engine import Engine
+    from ctxbench.ai.models.base import AIRequest, ToolResult, ToolSpec
+
+    executed = []
+    payloads = []
+    calls_by_round = [
+        [('first', {'query': 'A'}), ('first-extra', {'query': 'A-extra'})],
+        [('second', {'query': 'B'})],
+        [],
+    ]
+
+    class Runtime:
+        def list_tools(self):
+            return [ToolSpec(name='lookup', input_schema={'type': 'object'})]
+
+        def call_tool(self, name, arguments):
+            executed.append(arguments['query'])
+            query = arguments['query']
+            return ToolResult(name=name, content=f"evidence-{query}", is_error=query == 'A-extra')
+
+        def close(self):
+            pass
+
+    def create(**payload):
+        payloads.append(payload)
+        requested = calls_by_round[len(payloads) - 1]
+        output = [NS(type='reasoning', id='reasoning-first', phase='analysis', summary=['retain rationale'])] if len(payloads) == 1 else []
+        output.extend(NS(type='function_call', name='lookup', call_id=f'id-{name}', arguments=json.dumps(arguments))
+                      for name, arguments in requested)
+        return NS(output_text='answer' if not requested else '', output=output)
+
+    monkeypatch.setattr(OpenAIModel, '_create_client', lambda self: NS(responses=NS(create=create)))
+    engine = Engine(tool_runtime_factories={strategy: Runtime})
+    request = AIRequest(
+        question='Use evidence from both lookups.', context='', provider_name='openai',
+        model_name='offline', strategy_name=strategy, context_representation='json',
+        params={'max_steps': 3}, metadata={'instance_id': 'fixture'},
+    )
+    result = engine.execute(request)
+
+    assert result.error is None
+    assert executed == ['A', 'A-extra', 'B']
+    third_input = payloads[2]['input']
+    assert isinstance(third_input, list)
+    serialized = json.dumps(third_input)
+    assert serialized.count('Use evidence from both lookups.') == 1
+    outputs = [item.get('output') for item in third_input if item.get('type') == 'function_call_output']
+    assert outputs.count('"evidence-A"') == 1
+    assert outputs.count('"evidence-A-extra"') == 1
+    assert outputs.count('"evidence-B"') == 1
+    assert serialized.count('reasoning-first') == 1
+    assert 'analysis' in serialized
+    assert serialized.index('id-first') < serialized.index('evidence-A')
+    assert serialized.index('id-first-extra') < serialized.index('evidence-A-extra')
+    assert serialized.index('evidence-A') < serialized.index('id-second')
+    assert serialized.index('id-second') < serialized.index('evidence-B')
+
+
+def test_openai_retry_reuses_same_input_without_duplicating_history(monkeypatch):
+    from ctxbench.ai.engine import Engine
+    from ctxbench.ai.models.base import AIRequest, ToolResult, ToolSpec
+
+    payloads = []
+    attempts = 0
+
+    class Runtime:
+        def list_tools(self):
+            return [ToolSpec(name='lookup', input_schema={'type': 'object'})]
+
+        def call_tool(self, name, arguments):
+            return ToolResult(name=name, tool_call_id='tool-a', content='evidence-A')
+
+        def close(self):
+            pass
+
+    def create(**payload):
+        nonlocal attempts
+        attempts += 1
+        payloads.append(payload)
+        if attempts == 1:
+            raise TimeoutError('temporary timeout')
+        return NS(output_text='answer', output=[])
+
+    monkeypatch.setattr(OpenAIModel, '_create_client', lambda self: NS(responses=NS(create=create)))
+    request = AIRequest(
+        question='Use evidence', context='', provider_name='openai', model_name='offline',
+        strategy_name='local_function', context_representation='json',
+        params={'max_steps': 1, 'rate_limit': {'max_attempts': 2, 'base_delay_ms': 0, 'jitter': False}},
+        metadata={'instance_id': 'retry-fixture'},
+    )
+    result = Engine(tool_runtime_factories={'local_function': Runtime}).execute(request)
+
+    assert result.error is None
+    assert attempts == 2
+    assert payloads[0]['input'] == payloads[1]['input']
+
+
 @pytest.mark.parametrize('operations,allowed,expected', [([], None, []), (['a','b'], ['b'], ['b']), (None, None, None)])
 def test_native_restrictions(operations, allowed, expected):
     from ctxbench.ai.models.base import AIRequest

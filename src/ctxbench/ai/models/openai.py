@@ -39,7 +39,7 @@ class OpenAIModel(ModelAdapter):
                 **self._extract_cache_metadata(response),
                 **self._extract_native_mcp_metadata(response),
             },
-            continuation_state=self._build_continuation_state(response),
+            continuation_state=self._build_continuation_state(response, payload.get("input"), model_input),
         )
 
     def _create_client(self) -> Any:
@@ -90,16 +90,16 @@ class OpenAIModel(ModelAdapter):
         return payload
 
     def _build_input(self, model_input: ModelInput) -> str | list[dict[str, Any]]:
-        if not model_input.continuation_state and not model_input.tool_results:
+        history = model_input.continuation_state.get("input_history")
+        if not isinstance(history, list) and not model_input.continuation_state and not model_input.tool_results:
             return model_input.prompt
 
-        items: list[dict[str, Any]] = [
-            {
-                "role": "user",
-                "content": [{"type": "input_text", "text": model_input.prompt}],
-            }
-        ]
-        items.extend(model_input.continuation_state.get("response_output", []))
+        if isinstance(history, list):
+            items = [dict(item) for item in history if isinstance(item, dict)]
+        else:
+            items = [{"role": "user", "content": [{"type": "input_text", "text": model_input.prompt}]}]
+            # Compatibility with continuation states written before input_history.
+            items.extend(item for item in model_input.continuation_state.get("response_output", []) if isinstance(item, dict))
         items.extend(self._serialize_tool_result(result) for result in model_input.tool_results)
         return items
 
@@ -251,16 +251,24 @@ class OpenAIModel(ModelAdapter):
         normalized = self._normalize_raw_response(value)
         return normalized
 
-    def _build_continuation_state(self, response: Any) -> dict[str, Any]:
+    def _build_continuation_state(self, response: Any, sent_input: Any = None,
+                                  model_input: ModelInput | None = None) -> dict[str, Any]:
         output = getattr(response, "output", None)
         if isinstance(output, list):
-            items = []
+            items: list[dict[str, Any]] = []
+            if isinstance(sent_input, list):
+                items.extend(dict(item) for item in sent_input if isinstance(item, dict))
+            elif model_input is not None:
+                items.append({"role": "user", "content": [{"type": "input_text", "text": model_input.prompt}]})
             for item in output:
                 d = self._normalize_raw_response(item)
                 if isinstance(d, dict):
                     d.pop("status", None)
-                items.append(d)
-            return {"response_output": items}
+                    items.append(d)
+            return {"input_history": items, "response_output": [
+                self._normalize_raw_response(item) for item in output
+                if isinstance(self._normalize_raw_response(item), dict)
+            ]}
         return {}
 
     def _parse_json_arguments(self, value: Any) -> dict[str, Any]:

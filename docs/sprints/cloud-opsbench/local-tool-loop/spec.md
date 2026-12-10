@@ -85,24 +85,24 @@ Requisitos adicionais:
 
 ## Tarefas e critérios de aceite
 
-- [ ] L1. Inspecionar Engine, ClientToolStrategy, ModelInput/ModelResponse e os três
+- [x] L1. Inspecionar Engine, ClientToolStrategy, ModelInput/ModelResponse e os três
   adaptadores; documentar estado enviado/retornado e a hipótese verificável.
-- [ ] L2. Criar teste que falha no código atual: A solicita ferramentas, B solicita outra,
+- [x] L2. Criar teste que falha no código atual: A solicita ferramentas, B solicita outra,
   C precisa da evidência de A. Percorrer runtime/Engine normal até o método SDK mockado.
   Na terceira requisição exigir prompt, saída A, resultados A, saída B, resultados B,
   na ordem correta e exatamente uma vez. Um teste de duas rodadas não cobre o defeito.
-- [ ] L3. Corrigir OpenAI com histórico explícito e estado por execução. Mostrar que o
+- [x] L3. Corrigir OpenAI com histórico explícito e estado por execução. Mostrar que o
   teste falhava antes e passa depois, sem chamadas reais.
-- [ ] L4. Cobrir duas ferramentas na mesma rodada, resultado de ferramenta com erro,
+- [x] L4. Cobrir duas ferramentas na mesma rodada, resultado de ferramenta com erro,
   reasoning/phase quando aplicáveis, retry sem duplicação e execuções independentes.
-- [ ] L5. Parametrizar o fluxo por local_function, local_mcp e remote-client; mocks
+- [x] L5. Parametrizar o fluxo por local_function, local_mcp e remote-client; mocks
   devem verificar que apenas chamadas novas são executadas e o limite é respeitado.
-- [ ] L6. Criar regressões de três rodadas para Claude/Gemini com mocks de seus SDKs.
+- [x] L6. Criar regressões de três rodadas para Claude/Gemini com mocks de seus SDKs.
   Se o defeito for demonstrado, corrigir cada adapter em subfatia isolada; caso
   contrário, registrar evidência de que o contrato já preserva a conversa.
-- [ ] L7. Manter inline e provider: este último deve falhar no teste se a fábrica MCP
+- [x] L7. Manter inline e provider: este último deve falhar no teste se a fábrica MCP
   local for acionada. Preservar os testes existentes de identidade histórica.
-- [ ] L8. Documentar comportamento, compatibilidade e resultado dos testes.
+- [x] L8. Documentar comportamento, compatibilidade e resultado dos testes.
 
 Dado um trial com duas rodadas de ferramentas, quando ocorrer a terceira requisição,
 a evidência da primeira rodada ainda estará presente. Dado um retry ou outro trial,
