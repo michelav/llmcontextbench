@@ -14,8 +14,8 @@ class OpenAIModel(ModelAdapter):
         "context window exceeded", "token limit exceeded", "prompt is too long",
     )
     def generate(self, model_input: ModelInput, request: AIRequest, trace: Any | None = None) -> ModelResponse:
-        client = self._create_client()
         payload = self._build_payload(model_input, request)
+        client = self._create_client()
         started_at = perf_counter()
         response = client.responses.create(**payload)
         duration_ms = max(0, int((perf_counter() - started_at) * 1000))
@@ -59,7 +59,9 @@ class OpenAIModel(ModelAdapter):
         metadata = self._request_metadata(request)
         if metadata:
             payload["metadata"] = metadata
-        if model_input.tools:
+        if request.params.get("mcpOrchestration") == "provider":
+            payload["tools"] = self._build_native_mcp_tools(request)
+        elif model_input.tools:
             payload["tools"] = [self._serialize_tool(tool) for tool in model_input.tools]
         if "temperature" in params:
             payload["temperature"] = params["temperature"]
@@ -320,8 +322,8 @@ class OpenAIModel(ModelAdapter):
         if isinstance(server_description, str) and server_description:
             tool["server_description"] = server_description
         require_approval = config.get("require_approval")
-        if require_approval in {"always", "never"} or isinstance(require_approval, dict):
-            tool["require_approval"] = require_approval
+        if require_approval is not None and require_approval != "never":
+            raise ValueError("Native MCP requires require_approval=never")
         if isinstance(config.get("auth_token"), str) and config["auth_token"]:
             tool["authorization"] = config["auth_token"]
         headers = dict(config.get("headers") or {}) if isinstance(config.get("headers"), dict) else {}
@@ -330,8 +332,13 @@ class OpenAIModel(ModelAdapter):
             headers.pop("authorization", None)
         if headers:
             tool["headers"] = headers
-        if isinstance(config.get("allowed_tools"), list) and config["allowed_tools"]:
-            tool["allowed_tools"] = list(config["allowed_tools"])
+        restrictions = [config[key] for key in ("allowed_tools", "allowed_operations") if config.get(key) is not None]
+        for restriction in restrictions:
+            if not isinstance(restriction, list) or not all(isinstance(name, str) for name in restriction):
+                raise ValueError("Native MCP restrictions must be lists of tool names")
+        if restrictions:
+            tool["allowed_tools"] = [name for name in restrictions[0] if all(name in other for other in restrictions[1:])]
+
         return [tool]
 
     def _extract_native_mcp_metadata(self, response: Any) -> dict[str, Any]:
@@ -340,21 +347,26 @@ class OpenAIModel(ModelAdapter):
             return {}
         calls: list[dict[str, Any]] = []
         approvals: list[dict[str, Any]] = []
+        discoveries: list[dict[str, Any]] = []
         for item in output:
             item_type = getattr(item, "type", None)
             normalized = self._normalize_raw_response(item)
             if item_type == "mcp_call" and isinstance(normalized, dict):
                 calls.append(normalized)
+            elif item_type == "mcp_list_tools" and isinstance(normalized, dict):
+                discoveries.append(normalized)
             elif item_type == "mcp_approval_request" and isinstance(normalized, dict):
                 approvals.append(normalized)
-        if not calls and not approvals:
+        if not calls and not approvals and not discoveries:
             return {}
         return {
             "native_mcp": {
                 "provider": "openai",
-                "callCount": len(calls),
+                "callCount": len(calls) if calls else None,
                 "approvalRequestCount": len(approvals),
                 "calls": calls,
+                "discoveries": discoveries,
+                "callCountProvenance": "derived" if calls else "unavailable",
                 "approvalRequests": approvals,
             }
         }

@@ -119,7 +119,8 @@ class AdaptiveWorkflow:
                 candidate_id=candidate_id, model_id=model_id, provider=model["provider"],
                 model_name=model["name"], model_params=params, configuration_id=config_id,
                 configuration={"strategy": config["strategy"], "representation": config["representation"],
-                               "surface": config["surface"]},
+                               "surface": config["surface"],
+                               **({"mcpOrchestration": config["mcpOrchestration"]} if "mcpOrchestration" in config else {})},
                 surface_spec=surface.model_dump(mode="json"),
                 execution_options={}, labels=dict(declaration.get("labels") or {}),
             ))

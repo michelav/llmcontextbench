@@ -72,6 +72,7 @@ def _merge_row(
         "instanceId": _ans(ans, "instanceId"),
         "representation": _ans(ans, "representation"),
         "surface": _ans(ans, "surface"),
+        "mcpOrchestration": _ans(ans, "mcpOrchestration") or ("client" if _ans(ans, "strategy") == "remote_mcp" else None),
         "taskId": _ans(ans, "taskId"),
         "modelId": _ans(ans, "modelId"),
         "modelName": _ans(ans, "model") or _ans(ans, "modelName"),
@@ -95,6 +96,7 @@ def _merge_row(
         "modelAttemptDurationMs": _metrics(ans, "modelAttemptDurationMs"),
         "modelAttemptDurationProvenance": _metrics(ans, "modelAttemptDurationProvenance"),
         "toolCalls": _metrics(ans, "toolCalls"),
+        "toolCallsProvenance": _metrics(ans, "toolCallsProvenance"),
         "mcpToolCalls": _metrics(ans, "mcpToolCalls"),
         "response": _ans(ans, "response"),
         "errorMessage": _ans(ans, "errorMessage"),
@@ -131,12 +133,12 @@ def _merge_row(
 
 
 _CSV_FIELDS = [
-    "experimentId", "trialId", "dataset_id", "dataset_version", "instanceId", "configurationId", "representation", "surface", "taskId",
+    "experimentId", "trialId", "dataset_id", "dataset_version", "instanceId", "configurationId", "representation", "surface", "mcpOrchestration", "taskId",
     "modelId", "modelName", "tags", "index", "strategy", "temperature",
     "inputTokens", "outputTokens", "totalTokens", "knownTotalTokens", "totalTokensProvenance",
     "usageCompleteness", "cachedInputTokens", "cachedReadTokens",
     "status", "modelCalls", "modelAttempts", "failedModelAttempts", "modelAttemptDurationMs",
-    "modelAttemptDurationProvenance", "toolCalls", "mcpToolCalls",
+    "modelAttemptDurationProvenance", "toolCalls", "toolCallsProvenance", "mcpToolCalls",
     "response", "errorMessage", "modelDuration", "reservedTokens", "toolDurationMs", "totalDurationMs", "totalDurationProvenance",
     "completeness", "completeness_agreement", "correctness", "correctness_agreement",
     "completeness_justification", "correctness_justification",
@@ -161,6 +163,7 @@ _BY_KEY_MAP = {
     "strategy": "strategy",
     "representation": "representation",
     "surface": "surface",
+    "mcpOrchestration": "mcpOrchestration",
     "instance": "instance",
 }
 
@@ -268,6 +271,7 @@ def _print_run_detail(
         "configurationId": merged["configurationId"],
         "representation": merged["representation"],
         "surface": merged["surface"],
+        "mcpOrchestration": merged["mcpOrchestration"],
         "index": merged["index"],
         "tags": (response.get("taskTags") or []),
         "status": merged["status"],

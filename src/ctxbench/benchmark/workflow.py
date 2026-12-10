@@ -171,7 +171,7 @@ class BenchmarkWorkflow:
             "schemaVersion": 3,
             "provisioningArtifactVersion": PROVISIONING_ARTIFACT_VERSION,
             "executionRecordVersion": 1,
-            "configurations": {key: experiment.configurations[key].model_dump(mode="json") for key in experiment.factors["configuration"]},
+            "configurations": {key: experiment.configurations[key].model_dump(mode="json", exclude_none=True) for key in experiment.factors["configuration"]},
             "surfaces": {key: value.model_dump(mode="json") for key, value in experiment.surfaces.items()},
             "experimentId": experiment.id,
             "experimentPath": str(Path(path).resolve()) if path else None,
@@ -183,7 +183,17 @@ class BenchmarkWorkflow:
             "trace": experiment.trace.model_dump(mode="json"),
             "artifacts": experiment.artifacts.model_dump(mode="json"),
         }
-        write_json(output_root / "resolved.json", experiment.resolvedDefinition)
+        resolved = _copy_json(experiment.resolvedDefinition)
+        for key, config in experiment.configurations.items():
+            if config.strategy == "remote_mcp":
+                resolved["configurations"][key]["mcpOrchestration"] = config.mcpOrchestration
+        resolved["orchestrationBudgets"] = {
+            key: ({"unit": "provider_tool_calls", "limit": None, "provenance": "unavailable",
+                   "clientMaxStepsApplied": False} if config.mcpOrchestration == "provider" else
+                  {"unit": "client_rounds", "limit": experiment.executionOptions.get("max_steps", 8)})
+            for key, config in experiment.configurations.items() if config.strategy != "inline"
+        }
+        write_json(output_root / "resolved.json", resolved)
         dataset_root = dataset_provenance.materialized_path
         inputs = {
             "artifacts": {name: file_digest(output_root / name) for name in ("resolved.json", "trials.jsonl")},

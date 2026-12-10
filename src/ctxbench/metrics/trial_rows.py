@@ -10,7 +10,7 @@ from ctxbench.util.logging import PhaseLogger
 
 TRIAL_FIELDS = [
     "experimentId", "dataset_id", "dataset_version", "trialId", "instanceId", "taskId", "taskTags",
-    "provider", "modelId", "modelName", "strategy", "representation", "surface", "configurationId", "repeatIndex",
+    "provider", "modelId", "modelName", "strategy", "representation", "surface", "mcpOrchestration", "configurationId", "repeatIndex",
     "response_present", "execution_status", "evaluation_present", "evaluation_status",
     "evaluation_method", "evaluation_method_consistent", "input_tokens", "output_tokens",
     "total_tokens", "known_total_tokens", "total_tokens_provenance", "usage_completeness",
@@ -28,7 +28,7 @@ TRIAL_FIELDS = [
 
 SUPPORTED_GROUP_FIELDS = {
     "experimentId", "dataset_id", "dataset_version", "provider", "modelId", "modelName",
-    "strategy", "representation", "surface", "configurationId", "instanceId", "taskId", "taskTags", "repeatIndex",
+    "strategy", "representation", "surface", "mcpOrchestration", "configurationId", "instanceId", "taskId", "taskTags", "repeatIndex",
     "evaluation_method", "primary_metric_name",
 }
 _warned_evaluation_statuses: set[str] = set()
@@ -68,7 +68,7 @@ def apply_selectors(
 
 
 def parse_group_by(raw: str | None) -> list[str]:
-    fields = [item.strip() for item in (raw or "dataset_id,configurationId").split(",") if item.strip()]
+    fields = [item.strip() for item in (raw or "dataset_id,configurationId,mcpOrchestration").split(",") if item.strip()]
     unknown = [field for field in fields if field not in SUPPORTED_GROUP_FIELDS]
     if unknown:
         raise ValueError(f"Unsupported --group-by field(s): {', '.join(unknown)}")
@@ -127,6 +127,7 @@ def _build_row(
         "strategy": strategy,
         "representation": trial.get("representation"),
         "surface": trial.get("surface"),
+        "mcpOrchestration": trial.get("mcpOrchestration") or ("client" if trial.get("strategy") == "remote_mcp" else None),
         "configurationId": configuration,
         "repeatIndex": trial.get("repeatIndex"),
         "response_present": response is not None,

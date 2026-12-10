@@ -36,8 +36,11 @@ def canonical_trial_identity(
     *,
     configuration_id: str,
     surface: str = "",
+    mcp_orchestration: str | None = None,
 ) -> str:
     configuration = {"strategy": strategy, "representation": representation}
+    if mcp_orchestration == "provider":
+        configuration["mcpOrchestration"] = "provider"
     if surface:
         configuration["surface"] = surface
     return json.dumps({
@@ -64,6 +67,7 @@ def canonical_identity_from_trial(trial: TrialIdentity) -> str:
         strategy=trial.strategy,
         representation=trial.representation,
         surface=trial.surface,
+        mcp_orchestration=getattr(trial, "mcpOrchestration", None),
         configuration_id=trial.configurationId,
         repetition=trial.repeatIndex,
     )

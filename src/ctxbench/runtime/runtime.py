@@ -52,6 +52,7 @@ class ProvisioningRuntime:
                     model_name=request.cache_model_name or request.model_name,
                     instance_id=request.instance_id, representation=request.configuration.representation,
                     context=context))
+        params["mcpOrchestration"] = request.configuration.mcpOrchestration
         factories = {}
         operations = request.surface_spec.get("operations")
         if strategy == "local_function":
@@ -70,6 +71,11 @@ class ProvisioningRuntime:
                 **config,
                 "allowed_operations": operations if operations is not None else config.get("allowed_operations"),
             }
+            if request.configuration.mcpOrchestration == "provider" and operations is not None and config.get("allowed_operations") is not None:
+                restriction = config["allowed_operations"]
+                if not isinstance(restriction, list):
+                    raise ValueError("allowed_operations must be a list")
+                remote_config["allowed_operations"] = [name for name in operations if name in restriction]
             for key in ("url", "server_url"):
                 if isinstance(remote_config.get(key), str):
                     remote_config[key] = _instance_url(remote_config[key], request.instance_id)

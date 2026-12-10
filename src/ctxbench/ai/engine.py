@@ -36,6 +36,21 @@ class Engine:
         self._event_logger = event_logger
 
     def execute(self, request: AIRequest, *, model_interceptor: Callable | None = None) -> AIResult:
+        if request.params.get("mcpOrchestration") == "provider":
+            from ctxbench.ai.strategies.client_tools import build_operation_prompt, DEFAULT_OPERATION_SYSTEM_INSTRUCTION
+            if request.strategy_name != "remote_mcp" or request.provider_name.lower() not in {"openai", "gpt"}:
+                return AIResult(answer="", error="Provider does not support native MCP orchestration")
+            result = self.execute_model_input(request, ModelInput(
+                system_instruction=request.system_instruction or DEFAULT_OPERATION_SYSTEM_INSTRUCTION,
+                prompt=build_operation_prompt(request)), model_interceptor=model_interceptor)
+            native = result.metadata.get("native_mcp", {})
+            metrics = result.trace["metrics"]
+            for field in ("steps", "toolDurationMs", "loopControlDurationMsEstimated", "functionCalls"):
+                metrics[field] = None
+            count = native.get("callCount")
+            metrics.update(toolCalls=count, mcpToolCalls=count,
+                           toolCallsProvenance="derived" if count is not None else "unavailable")
+            return result
         trace = TraceCollector()
         trace.metrics.contextChars = len(request.context)
         trace.metrics.contextBytes = len(request.context.encode("utf-8"))

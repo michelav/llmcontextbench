@@ -45,6 +45,7 @@ def invoke_adaptive_execution(execution_request, session, *, dataset, trace_opti
         "strategy": config.strategy,
         "representation": config.representation,
         "surface": config.surface,
+        "mcpOrchestration": config.mcpOrchestration,
     }
     metadata = {
         "canonicalId": execution_request.correlation_id,

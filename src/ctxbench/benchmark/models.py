@@ -247,7 +247,7 @@ class ProvisioningTreatment(ProvisioningConfiguration):
             raise ValueError("Configuration IDs must be lowercase identifiers.")
         metadata = getattr(self, "metadata", None)
         if metadata is not None:
-            for field in ("configurationId", "strategy", "representation", "surface"):
+            for field in ("configurationId", "strategy", "representation", "surface", "mcpOrchestration"):
                 if getattr(self, field) != getattr(metadata, field):
                     raise ValueError(f"Inconsistent provisioning field: {field}")
 
@@ -502,6 +502,7 @@ class TrialSpec(ProvisioningTreatment):
                 "representation": payload.get("representation", ""),
                 "configurationId": payload.get("configurationId", ""),
                 "surface": payload.get("surface", ""),
+                "mcpOrchestration": payload.get("mcpOrchestration"),
                 "repeatIndex": payload.get("repeatIndex", 1),
                 "validationConfig": payload.get("validationConfig", {}),
                 "parameters": payload.get("parameters", {}),
@@ -544,6 +545,7 @@ class TrialSpec(ProvisioningTreatment):
             "contextBlocks": list(self.contextBlocks),
             "parameters": dict(self.parameters),
             "surface": self.surface,
+            "mcpOrchestration": self.mcpOrchestration,
             "surfaceSpec": dict(self.surfaceSpec),
             "metadata": {
                 "canonicalId": self.metadata.canonicalId,
@@ -556,6 +558,7 @@ class TrialSpec(ProvisioningTreatment):
                 "representation": self.metadata.representation,
                 "configurationId": self.metadata.configurationId,
                 "surface": self.metadata.surface,
+                "mcpOrchestration": self.metadata.mcpOrchestration,
                 "repeatIndex": self.metadata.repeatIndex,
                 "taskTags": list(self.metadata.taskTags),
                 "validationType": self.metadata.validationType,
@@ -661,6 +664,7 @@ class TrialResult(ProvisioningTreatment):
                 "strategy": payload.get("strategy", ""),
                 "representation": payload.get("representation", ""),
                 "surface": payload.get("surface", ""),
+                "mcpOrchestration": payload.get("mcpOrchestration"),
                 "configurationId": payload.get("configurationId", ""),
                 "repeatIndex": payload.get("repeatIndex", 1),
                 "validationConfig": payload.get("validationConfig", {}),
@@ -695,6 +699,7 @@ class TrialResult(ProvisioningTreatment):
             "strategy": self.strategy,
             "representation": self.representation,
             "surface": self.surface,
+            "mcpOrchestration": self.mcpOrchestration,
             "surfaceSpec": dict(self.surfaceSpec),
             "configurationId": self.configurationId,
             "repeatIndex": self.repeatIndex,
@@ -721,6 +726,7 @@ class TrialResult(ProvisioningTreatment):
                 "strategy": self.metadata.strategy,
                 "representation": self.metadata.representation,
                 "surface": self.metadata.surface,
+                "mcpOrchestration": self.metadata.mcpOrchestration,
                 "configurationId": self.metadata.configurationId,
                 "repeatIndex": self.metadata.repeatIndex,
                 "taskTags": list(self.metadata.taskTags),
@@ -836,6 +842,7 @@ class EvaluationItemResult(BaseModel):
             "strategy": self.metadata.strategy,
             "representation": self.metadata.representation,
             "surface": self.metadata.surface,
+                "mcpOrchestration": self.metadata.mcpOrchestration,
             "configurationId": self.metadata.configurationId,
             "metadata": self.metadata.model_dump(mode="json"),
             "status": eval_status,
@@ -879,6 +886,7 @@ class EvaluationItemResult(BaseModel):
                 "taskId": self.taskId,
                 "strategy": self.executionStrategy,
                 "surface": self.metadata.surface,
+                "mcpOrchestration": self.metadata.mcpOrchestration,
                 "judgeId": judge.get("judgeId"),
                 "provider": judge.get("provider"),
                 "model": judge.get("model"),

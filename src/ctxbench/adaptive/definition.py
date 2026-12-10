@@ -153,6 +153,7 @@ class Configuration(_SectionBuilder):
     strategy: str
     representation: str
     surface: str
+    mcpOrchestration: str | None = field(default=None, kw_only=True)
     id: str | None = field(default=None, kw_only=True)
     section = "configurations"
 
@@ -160,11 +161,13 @@ class Configuration(_SectionBuilder):
         """Return the entry mapping; the id is the entry's key and is not part of it."""
         _check_entry_id(self.section, self.id)
         value = {"strategy": self.strategy, "representation": self.representation, "surface": self.surface}
+        if self.mcpOrchestration is not None:
+            value["mcpOrchestration"] = self.mcpOrchestration
         return self._validate(value)
 
     @classmethod
     def from_definition(cls, value: Mapping[str, Any], *, id: str | None = None) -> "Configuration":
-        return cls(value["strategy"], value["representation"], value["surface"], id=id)
+        return cls(value["strategy"], value["representation"], value["surface"], id=id, mcpOrchestration=value.get("mcpOrchestration"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -503,7 +506,7 @@ def adaptive_definition_schema() -> dict[str, Any]:
                 "required": ["strategy", "representation", "surface"],
                 "properties": {"strategy": {"enum": ["inline", "local_function", "local_mcp", "remote_mcp"]},
                                "representation": {"type": "string", "minLength": 1},
-                               "surface": {"type": "string", "minLength": 1}}}},
+                               "surface": {"type": "string", "minLength": 1}, "mcpOrchestration": {"enum": ["client", "provider"]}}}},
             "candidates": {"type": "object", "minProperties": 1, "additionalProperties": {
                 "type": "object", "additionalProperties": False, "required": ["model", "configuration"],
                 "properties": {"model": {"type": "string", "minLength": 1},

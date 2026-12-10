@@ -100,6 +100,7 @@ def generate_runspecs(
                             repeat_index,
                             configuration_id=configuration_id,
                             surface=configuration.surface,
+                            mcp_orchestration=configuration.mcpOrchestration,
                         )
                         draft_specs.append(
                             {
@@ -119,6 +120,7 @@ def generate_runspecs(
                                 "strategy": strategy_name,
                                 "representation": representation,
                                 "surface": configuration.surface,
+                                "mcpOrchestration": configuration.mcpOrchestration,
                                 "surfaceSpec": surface_declaration.model_dump(mode="json"),
                                 "resolvedSurface": resolved_surface,
                                 "configurationId": configuration_id,
@@ -137,7 +139,8 @@ def generate_runspecs(
                         )
 
     run_ids = [digest([experiment.id, item["instanceId"], item["taskId"],
-                       item["modelId"], item["configurationId"], item["repeatIndex"]])
+                       item["modelId"], item["configurationId"], item["repeatIndex"]]
+                      + (["provider"] if item["mcpOrchestration"] == "provider" else []))
                for item in draft_specs]
     runspecs: list[TrialSpec] = []
     for item, run_id in zip(draft_specs, run_ids):
@@ -163,6 +166,7 @@ def generate_runspecs(
                 strategy=item["strategy"],
                 representation=item["representation"],
                 surface=item["surface"],
+                mcpOrchestration=item["mcpOrchestration"],
                 configurationId=item["configurationId"],
                 params=item["params"],
                 repeatIndex=item["repeatIndex"],
@@ -180,6 +184,7 @@ def generate_runspecs(
                     strategy=item["strategy"],
                     representation=item["representation"],
                     surface=item["surface"],
+                    mcpOrchestration=item["mcpOrchestration"],
                     configurationId=item["configurationId"],
                     repeatIndex=item["repeatIndex"],
                     taskTags=item["taskTags"],

@@ -36,17 +36,7 @@ class ClientToolStrategy(StrategyAdapter):
 
         with trace.span(f"strategy.{request.strategy_name}.execute", f"strategy.{request.strategy_name}.execute"):
             tools = self.runtime.list_tools()
-            dataset_instructions = request.metadata.get("dataset_instructions")
-            instructions_block = (
-                f"# Dataset Instructions\n{dataset_instructions}\n\n"
-                if isinstance(dataset_instructions, str) and dataset_instructions.strip()
-                else ""
-            )
-            prompt = (
-                f"{instructions_block}"
-                f"# Task:\n{request.question}\n\n"
-                f"# Instance ID:\n{instance_id}\n\n"
-            )
+            prompt = build_operation_prompt(request)
             trace.metrics.promptChars = len(prompt)
 
             for step in range(max_steps):
@@ -139,3 +129,19 @@ def _resolve_instance_id(request: AIRequest) -> str:
     if not isinstance(value, str) or not value:
         raise ValueError("Tool strategy requires request.metadata['instance_id'].")
     return value
+
+
+def build_operation_prompt(request: AIRequest) -> str:
+    instance_id = _resolve_instance_id(request)
+    dataset_instructions = request.metadata.get("dataset_instructions")
+    instructions_block = (
+        f"# Dataset Instructions\n{dataset_instructions}\n\n"
+        if isinstance(dataset_instructions, str) and dataset_instructions.strip()
+        else ""
+    )
+    prompt = (
+        f"{instructions_block}"
+        f"# Task:\n{request.question}\n\n"
+        f"# Instance ID:\n{instance_id}\n\n"
+    )
+    return prompt
