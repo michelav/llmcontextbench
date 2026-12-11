@@ -1,0 +1,37 @@
+**
+!.
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!src/**
+!datasets/
+!datasets/cloud-opsbench/
+!datasets/cloud-opsbench/suite-canonical-full-v2/
+!datasets/cloud-opsbench/suite-canonical-full-v2/**
+!tools/
+!tools/cloud_opsbench/
+!tools/cloud_opsbench/cloud_run/
+!tools/cloud_opsbench/cloud_run/Dockerfile
+!tools/cloud_opsbench/cloud_run/cloudbuild.yaml
+
+# Keep secrets, local caches and editor/build outputs excluded even within
+# otherwise included source and dataset trees.
+.env
+.env.*
+**/.env
+**/.env.*
+**/.aws/**
+**/.ssh/**
+**/credentials
+**/credentials.json
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/secrets/**
+**/__pycache__/**
+**/*.py[cod]
+**/.pytest_cache/**
+**/.mypy_cache/**
+src/**/*.egg-info/**
