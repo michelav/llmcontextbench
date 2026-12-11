@@ -94,6 +94,7 @@
             pkgs.uv
             pkgs.git
             pkgs.duckdb
+            pkgs.google-cloud-sdk
           ];
 
           shellHook = ''
