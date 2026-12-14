@@ -1,0 +1,21 @@
+{
+  "workflowKind": "adaptive",
+  "schemaVersion": 4,
+  "extends": "../workloads/mixed-s392.json",
+  "id": "cloudops-mixed-s392--static-provider",
+  "output": "../../runs/mixed-s392--static-provider",
+  "policy": {
+    "ref": "static",
+    "params": {
+      "candidate": "provider"
+    }
+  },
+  "candidates": {
+    "inline": null,
+    "local": null
+  },
+  "configurations": {
+    "inline": null,
+    "local": null
+  }
+}

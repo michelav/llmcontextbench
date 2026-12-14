@@ -1,0 +1,17 @@
+{
+  "workflowKind": "adaptive",
+  "schemaVersion": 4,
+  "extends": "../workloads/mixed-s391.json",
+  "id": "cloudops-mixed-s391--round-robin",
+  "output": "../../runs/mixed-s391--round-robin",
+  "policy": {
+    "ref": "round_robin",
+    "params": {
+      "candidates": [
+        "inline",
+        "local",
+        "provider"
+      ]
+    }
+  }
+}

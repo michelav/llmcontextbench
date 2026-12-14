@@ -13,3 +13,4 @@ behaviour is documented in [`../guide/`](../guide/) and current design in
 | [v1-refactor](v1-refactor/) | 2026-10-23 – 2026-11-12 | closed | `llmctxbench` v1 command model and artifact contracts; superseded for adaptive work by the adaptive-framework sprint. | — |
 | [adaptive-framework](adaptive-framework/) | 2026-11-12 – | in progress | Adaptive workflow, request-blind policies, signals, disturbances, workload builder, Python API, metrics and goals. | [0001](../architecture/decisions/0001-request-blind-policies.md)–[0006](../architecture/decisions/0006-workflow-protocol-registry.md) |
 | [cloud-opsbench](cloud-opsbench/) | 2026-12-03 – | in progress | Native dataset pilot and incident-scoped provisioning; CLI and evaluation integration pending. | — |
+| [workflow-usability](workflow-usability/) | Proposed 2026-12-11 | future | Simplify definitions, environment setup, phase checks and directory-based CLI inputs. | — |

@@ -1,5 +1,8 @@
 # Cloud-OpsBench integration plan
 
+Study design under discussion (2026-12-11): [adaptive experiment plan](ADAPTIVE-STUDY.md).
+Future operational improvements: [workflow usability sprint](../workflow-usability/README.md).
+
 Current continuation guidance (2026-12-08): [next steps and execution instructions](NEXT-STEPS.md).
 The milestones below retain their historical status; later approvals and deliveries supersede earlier pending items.
 

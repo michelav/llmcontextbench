@@ -1,0 +1,229 @@
+{
+  "selectionSeed": 391,
+  "profileSha256": "ca1653acca3cb47a2515029d75c13a4a166d0cfa06e31dd868e65dd2cae13ac7",
+  "profileProvenance": {
+    "profileSchemaVersion": 2,
+    "familyBytesScope": "canonical UTF-8 text",
+    "datasetDigest": "84f969366c1f674bd840cfbace5fe91e619ec603865e823d586bf9f3001d6257",
+    "profilerSha256": "aed90955c177b7f321b065a54dd60c2169c811eb9a6819d3a51c0e220b3ef183",
+    "sourceHashes": {
+      "src/ctxbench/runtime/runtime.py": "9a196c86e2ef5d0f7748d3a49c481a7b74ef8e38289f3f1aa15c064db39b345b",
+      "src/ctxbench/ai/strategies/inline.py": "743fbbf12774e3fc91d0c5e5695fcb653aaae07a4ccf5b3c1380e4676a421c7e",
+      "src/ctxbench/ai/strategies/client_tools.py": "f1c26092dbb76fb5cbc45c397d6ddd3220dc868251908af59e4e968e00016c64",
+      "src/ctxbench/adapters/cloud_opsbench/package.py": "b9fa290c80d1bb1e76dd7aa1efc27d28a6ff27722d1a05fc2066e8cb30e47e48"
+    },
+    "scope": "initial generic ModelInput before provider serialization",
+    "tokenizer": {
+      "encoding": "o200k_base",
+      "version": "0.14.0"
+    },
+    "tokenCountScope": "sum of encoded system, prompt and generic schema texts",
+    "estimateFormula": "ceil(initialContentBytes / 4)",
+    "providerFraming": "unavailable",
+    "outputReservation": null,
+    "remoteMcpProfiling": "unavailable",
+    "policyInput": false,
+    "datasetVersion": "suite-canonical-full-v2",
+    "upstream": {
+      "repository": "https://github.com/LLM4Ops/Cloud-OpsBench",
+      "revision": "0a9faaa95371e5272c936908010bf257e455d776",
+      "datasetId": "ctxbench/cloud-opsbench"
+    }
+  },
+  "selectionBasis": "historical initialContentBytes; size proxy only, not current provider token usage",
+  "calibration": [
+    {
+      "instanceId": "incident-7b50e2f815e6b275f9fee6e559e2acb27193e577c0780c0626a62b1ec03ba1e4",
+      "system": "boutique",
+      "initialContentBytes": 599776
+    },
+    {
+      "instanceId": "incident-f0be0cc26b3917b5269f62e19341abf8277026c62d96b3f864bdb8780caaabb3",
+      "system": "boutique",
+      "initialContentBytes": 873869
+    },
+    {
+      "instanceId": "incident-77465033e0e1e91eacf9c7071f0ff06c9d55819f5ce75a5feb9031bad2656966",
+      "system": "boutique",
+      "initialContentBytes": 1158107
+    },
+    {
+      "instanceId": "incident-14d7190e836c689516620b38fa61251a8475a7fd1e519b2d56ac7be4df9920a5",
+      "system": "boutique",
+      "initialContentBytes": 1227260
+    },
+    {
+      "instanceId": "incident-439b7fef59dadc9d64483131ece4ed8c9e96a7ca5abf7ddfb24cc8827d613b0e",
+      "system": "boutique",
+      "initialContentBytes": 8614809
+    },
+    {
+      "instanceId": "incident-054ea24ea846b217f00e4b6cf12c112f9ec088b958c6bd079c88f46780dd8aed",
+      "system": "boutique",
+      "initialContentBytes": 1879209
+    },
+    {
+      "instanceId": "incident-073eb1999b95969fc8c8c2285e8bd972704d3d19ec9607475f57a519cfc4a973",
+      "system": "trainticket",
+      "initialContentBytes": 4526712
+    },
+    {
+      "instanceId": "incident-e309e26a5f7ea0a5770b70f04b5028f9d912b4cbd2d7acc0ce11575b63ea6602",
+      "system": "trainticket",
+      "initialContentBytes": 4916048
+    },
+    {
+      "instanceId": "incident-bb474c13a0e906d0fa2a9be6ebdd0da8e3422f65258646d8bf0c7ecb584c3aef",
+      "system": "trainticket",
+      "initialContentBytes": 5567992
+    },
+    {
+      "instanceId": "incident-d910bff2916795d530b0ea7834dc1277cded4684ba4078432ffb936611f764af",
+      "system": "trainticket",
+      "initialContentBytes": 5994562
+    },
+    {
+      "instanceId": "incident-4ea35a8c0c3e6fa225f03eac4fe40a5d445dcd81a816eca63603f556f2109931",
+      "system": "trainticket",
+      "initialContentBytes": 15223674
+    },
+    {
+      "instanceId": "incident-974d33ab4eb775120a573f4261d7adcaa903b1e517d61ccab830b33edadc120f",
+      "system": "trainticket",
+      "initialContentBytes": 18020283
+    }
+  ],
+  "pilot": [
+    {
+      "instanceId": "incident-cd510eddf565aa3e09d5ce8451ba3fabe3fdea1ab9ce2a3807cc534a3e42cd13",
+      "system": "boutique",
+      "initialContentBytes": 574655
+    },
+    {
+      "instanceId": "incident-689f00b27c5715fee4ac1b20d5e0ee1cefa0b73e9f583e0a4e9aece058f780b2",
+      "system": "boutique",
+      "initialContentBytes": 598491
+    },
+    {
+      "instanceId": "incident-4a5a949d2d52716e6b80726867364f6198929e99fde09cff7683df976cb9fb54",
+      "system": "boutique",
+      "initialContentBytes": 576431
+    },
+    {
+      "instanceId": "incident-43fa05a2b767f2cdca71224bd758d8730e572c5e48ff37260728fcf7adc4959e",
+      "system": "boutique",
+      "initialContentBytes": 566746
+    },
+    {
+      "instanceId": "incident-52806ecb79e95c123c068ca11fb3f12d2b0f2698d441e0ed9bf3871b36ce51cf",
+      "system": "boutique",
+      "initialContentBytes": 1279320
+    },
+    {
+      "instanceId": "incident-a2e7e40d03119f8eeee1fc819d3fe0243e925b27883a58a11d68e94d84306ea5",
+      "system": "boutique",
+      "initialContentBytes": 1271637
+    },
+    {
+      "instanceId": "incident-901778744de1f333c4181095ddd5853e7062da37e489f061d56d098fbc5367f8",
+      "system": "boutique",
+      "initialContentBytes": 1157135
+    },
+    {
+      "instanceId": "incident-fa0743f96cc02d459818c08e205f53f6fbe52d20caa57b224bf6373b213701bb",
+      "system": "boutique",
+      "initialContentBytes": 1118559
+    },
+    {
+      "instanceId": "incident-0edf35ba84c8d8f8dba669b0b9cf83bcc054174a785f98c5252c278dbdac5631",
+      "system": "boutique",
+      "initialContentBytes": 8839766
+    },
+    {
+      "instanceId": "incident-1fe62e4c59686009f6cb9b0678c24d2ff59552c828af667c9eba381fd9b682a3",
+      "system": "boutique",
+      "initialContentBytes": 1417795
+    },
+    {
+      "instanceId": "incident-f4619cc2303623f6779b112c514d73498db191022ee2d831e78d32d1da164293",
+      "system": "boutique",
+      "initialContentBytes": 27233529
+    },
+    {
+      "instanceId": "incident-88163b8aefedc35f92634816173702449bd2a0f4b40049f2d548d9bda441f034",
+      "system": "boutique",
+      "initialContentBytes": 8613083
+    },
+    {
+      "instanceId": "incident-072067e22c08a34c2c4b9119d7f45e0234a1f5e0e4f06df29223673b47b5215a",
+      "system": "trainticket",
+      "initialContentBytes": 4597914
+    },
+    {
+      "instanceId": "incident-42feb9b333919ecf6dc4d92d94b847bf9a9fcbe582aa1bee2e1e994b904bc279",
+      "system": "trainticket",
+      "initialContentBytes": 5503428
+    },
+    {
+      "instanceId": "incident-6a55adc372797956e4198499160bb3cebdf23e5dedee3ada658019a137c1a47c",
+      "system": "trainticket",
+      "initialContentBytes": 4725990
+    },
+    {
+      "instanceId": "incident-3285ef43d220f5854bcd20d03a555bbe66375c473023e19cec7bc5f16d36bbdc",
+      "system": "trainticket",
+      "initialContentBytes": 5188904
+    },
+    {
+      "instanceId": "incident-3b290e60d721ba7ba904b38f6ee4c27039cc373765426dd2bcc56da4e3a4c17d",
+      "system": "trainticket",
+      "initialContentBytes": 5964403
+    },
+    {
+      "instanceId": "incident-aa0ae0d91a5dc75860ec1a5831356da58507496924957a220b2d864440a96338",
+      "system": "trainticket",
+      "initialContentBytes": 6421832
+    },
+    {
+      "instanceId": "incident-a31ccfbf61306170b0293983e4480b402bf9f61f946f7b3b2ad28abe681a8273",
+      "system": "trainticket",
+      "initialContentBytes": 6434909
+    },
+    {
+      "instanceId": "incident-6620da7ed9e1f4615d06a48f40a3ad7e787fc2da38d68e4e55fb85ea7b0059f2",
+      "system": "trainticket",
+      "initialContentBytes": 6648363
+    },
+    {
+      "instanceId": "incident-f159fb246b9976583eda168017037fdc84cb25bd5c85c7135247f2ab76c0bcc3",
+      "system": "trainticket",
+      "initialContentBytes": 17810684
+    },
+    {
+      "instanceId": "incident-7c97d734b194e1960185c511a0899d9252e1f0bb3cc55d427afe77bdf49e7301",
+      "system": "trainticket",
+      "initialContentBytes": 11573780
+    },
+    {
+      "instanceId": "incident-73b20560390764419a8f516c2bb8e6e38c76032219b64864edac7808e929bad2",
+      "system": "trainticket",
+      "initialContentBytes": 16980381
+    },
+    {
+      "instanceId": "incident-b7d9d9298e3a6824e9dd6c20c63dd911b639301e5295f07ce8d4ed71068f4c6f",
+      "system": "trainticket",
+      "initialContentBytes": 7948858
+    }
+  ],
+  "candidateOrder": [
+    "inline",
+    "local",
+    "provider"
+  ],
+  "definitionCount": 57,
+  "scheduledRequests": {
+    "calibration": 36,
+    "oneScenarioOneSeed": 144,
+    "allPilotDefinitions": 1296
+  }
+}

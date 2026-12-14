@@ -1,0 +1,26 @@
+{
+  "workflowKind": "adaptive",
+  "schemaVersion": 4,
+  "extends": "../workloads/rising-s393.json",
+  "id": "cloudops-rising-s393--static-inline",
+  "output": "../../runs/rising-s393--static-inline",
+  "policy": {
+    "ref": "static",
+    "params": {
+      "candidate": "inline"
+    }
+  },
+  "candidates": {
+    "local": null,
+    "provider": null
+  },
+  "configurations": {
+    "local": null,
+    "provider": null
+  },
+  "execution": {
+    "options": {
+      "mcp_server": null
+    }
+  }
+}

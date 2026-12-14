@@ -1,0 +1,16 @@
+{
+  "workflowKind": "adaptive",
+  "schemaVersion": 4,
+  "extends": "../workloads/recovery-s391.json",
+  "id": "cloudops-recovery-s391--adaptive-tokens",
+  "output": "../../runs/recovery-s391--adaptive-tokens",
+  "policy": {
+    "ref": "min_signal",
+    "params": {
+      "signal": "total_tokens",
+      "statistic": "mean",
+      "objective": "min",
+      "min_samples": 2
+    }
+  }
+}

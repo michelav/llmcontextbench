@@ -1,0 +1,16 @@
+{
+  "workflowKind": "adaptive",
+  "schemaVersion": 4,
+  "extends": "../workloads/rising-s393.json",
+  "id": "cloudops-rising-s393--adaptive-latency",
+  "output": "../../runs/rising-s393--adaptive-latency",
+  "policy": {
+    "ref": "min_signal",
+    "params": {
+      "signal": "latency_ms",
+      "statistic": "mean",
+      "objective": "min",
+      "min_samples": 2
+    }
+  }
+}

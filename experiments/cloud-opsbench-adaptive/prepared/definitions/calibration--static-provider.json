@@ -1,0 +1,21 @@
+{
+  "workflowKind": "adaptive",
+  "schemaVersion": 4,
+  "extends": "../workloads/calibration.json",
+  "id": "cloudops-calibration--static-provider",
+  "output": "../../runs/calibration--static-provider",
+  "policy": {
+    "ref": "static",
+    "params": {
+      "candidate": "provider"
+    }
+  },
+  "candidates": {
+    "inline": null,
+    "local": null
+  },
+  "configurations": {
+    "inline": null,
+    "local": null
+  }
+}
