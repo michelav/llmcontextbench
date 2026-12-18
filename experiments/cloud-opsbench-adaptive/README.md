@@ -3,6 +3,9 @@
 Estado: pacote experimental exploratório preparado em 2026-12-11. Nenhuma execução
 paga foi realizada na preparação. Não é uma configuração confirmatória congelada.
 
+Guia operacional principal: [RUNBOOK.md](RUNBOOK.md), com `.env`, configurações sugeridas,
+comandos adaptativos e ciclo completo do MCP no Gcloud.
+
 ## Pergunta
 
 Usar resultados anteriores para selecionar provisão de contexto traz benefício
@@ -15,7 +18,9 @@ Não se assume que uma estratégia será superior nem que adaptação necessaria
 ## Conteúdo
 
 - `DESIGN.md`: hipóteses, políticas, seleção, limites e critérios de análise.
-- `RUNBOOK.md`: preparação, validação e comandos por fase, sem execução automática.
+- `RUNBOOK.md`: configuração local, Cloud Run, autenticação, execução e encerramento.
+- `config/.env.example`: template local do llmctxbench.
+- `config/cloud-run.example.sh` e `config/cloud-run.example.fish`: templates para operações Gcloud em Bash e Fish.
 - `config/base.json`: modelo, dataset, catálogo, ferramentas, tracing e janela comuns.
 - `config/environment.example.sh`: referências operacionais, sem credenciais reais.
 - `prepared/definitions/`: 57 definições válidas para `llmctxbench plan`.

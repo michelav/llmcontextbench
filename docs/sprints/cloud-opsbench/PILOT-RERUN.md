@@ -1,5 +1,8 @@
 # Reexecutar o piloto após ajuste de prompts e ferramentas
 
+Para novos experimentos adaptativos, use o [guia operacional consolidado](../../../experiments/cloud-opsbench-adaptive/RUNBOOK.md).
+Este documento mantém o protocolo específico do rerun histórico.
+
 Este roteiro prepara uma nova rodada com a implementação e instruções atuais. Os
 resultados anteriores ficam preservados em `canonical-v2-real-pilot/`. A nova rodada
 usa os mesmos incidentes, modelo, candidatos e `max_steps=6`; portanto continua sendo
