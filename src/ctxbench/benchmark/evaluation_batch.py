@@ -179,7 +179,8 @@ def load_batch_id_from_manifest(source_root: Path) -> str | None:
 
 
 def _client_for_job(job: EvaluationJob) -> Any:
-    api_key = job.judge.params.get("api_key")
+    from ctxbench.util.env import resolve_env_placeholders
+    api_key = resolve_env_placeholders(job.judge.params.get("api_key"))
     provider = job.judge.provider.lower()
     key = api_key if isinstance(api_key, str) else None
     if provider.startswith("anthropic") or provider.startswith("claude"):

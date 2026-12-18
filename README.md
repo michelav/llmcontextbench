@@ -84,3 +84,14 @@ used in your work.
 ## License
 
 MIT; see [LICENSE](LICENSE).
+
+### Explicit local environment
+
+Use `llmctxbench --env-file .env plan definition.json` to load local environment
+defaults. Existing process variables take precedence. No file is discovered
+automatically, and dotenv values are not interpolated or executed as shell code.
+Keep experiment parameters in JSON definitions; use `.env.example` as a local
+template and restrict secret-bearing files to owner access (`chmod 600 .env`).
+Provide credentials through the environment in CI. Plans preserve API-key and MCP
+credential references; credentials must be available when execution uses them.
+Inline and local candidates do not require remote MCP settings.

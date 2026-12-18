@@ -1734,8 +1734,7 @@ def test_plan_params_keep_mcp_credential_placeholders_and_check_them(monkeypatch
     resolved = resolve_plan_params(params)
     assert resolved["mcp_server"] == {**params["mcp_server"], "server_url": "https://example.test/mcp"}
     monkeypatch.delenv("CTXBENCH_TEST_MCP_TOKEN")
-    with pytest.raises(ValueError, match="CTXBENCH_TEST_MCP_TOKEN"):
-        resolve_plan_params(params)
+    assert resolve_plan_params(params)["mcp_server"]["auth_token"] == "${CTXBENCH_TEST_MCP_TOKEN}"
 
 
 def _error_category(result) -> str:

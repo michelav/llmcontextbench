@@ -27,32 +27,43 @@ def resolve_env_placeholders(value: Any) -> Any:
 
 
 def resolve_plan_params(value: dict[str, Any]) -> dict[str, Any]:
-    """Resolve placeholders except in the MCP server's credential fields, which are only checked."""
+    """Resolve ordinary settings while preserving credential references."""
+    value = dict(value)
+    api_key = value.pop("api_key", None)
     config = value.get("mcp_server")
     if not isinstance(config, dict):
-        return resolve_env_placeholders(value)
+        resolved = resolve_env_placeholders(value)
+        if api_key is not None:
+            resolved["api_key"] = api_key
+        return resolved
     secret = {key: config[key] for key in SECRET_MCP_FIELDS if key in config}
-    resolve_env_placeholders(secret)
     resolved = resolve_env_placeholders({**value, "mcp_server": {k: v for k, v in config.items() if k not in secret}})
     resolved["mcp_server"] = {**resolved["mcp_server"], **secret}
+    if api_key is not None:
+        resolved["api_key"] = api_key
     return resolved
 
 
 def resolve_secret_params(value: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """Resolve the MCP server's credential fields; return the params and the resolved values to redact."""
+    value = dict(value)
+    secrets: list[str] = []
+    if "api_key" in value:
+        value["api_key"] = resolve_env_placeholders(value["api_key"])
+        if isinstance(value["api_key"], str) and value["api_key"]:
+            secrets.append(value["api_key"])
     config = value.get("mcp_server")
     if not isinstance(config, dict):
-        return value, []
+        return value, secrets
     resolved = dict(config)
-    secrets: list[str] = []
     for key in SECRET_MCP_FIELDS:
         if key not in config:
             continue
         resolved[key] = resolve_env_placeholders(config[key])
         if isinstance(resolved[key], dict):
             secrets += [item for name, item in resolved[key].items()
-                        if isinstance(item, str) and item != config[key].get(name)]
-        elif isinstance(resolved[key], str) and resolved[key] != config[key]:
+                        if isinstance(item, str) and (item != config[key].get(name) or name.lower() in {"authorization", "x-api-key", "proxy-authorization"})]
+        elif isinstance(resolved[key], str):
             secrets.append(resolved[key])
     secrets += [item.removeprefix("Bearer ") for item in secrets if item.startswith("Bearer ")]
     return {**value, "mcp_server": resolved}, sorted({item for item in secrets if item}, key=len, reverse=True)

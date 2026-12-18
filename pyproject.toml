@@ -5,6 +5,7 @@ description = "LLMContextBench: a benchmark for context-provisioning strategies 
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
+  "python-dotenv>=1.0",
   "requests>=2.31",
   "jsonschema>=4.22",
   "pydantic>=2.7",

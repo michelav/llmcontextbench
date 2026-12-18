@@ -469,8 +469,14 @@ def _metrics_command_string(args: argparse.Namespace) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    parser.add_argument("--env-file", type=Path, help="Load environment defaults from an explicit dotenv file")
     args = parser.parse_args(argv)
     try:
+        if args.env_file is not None:
+            from dotenv import load_dotenv
+            if not args.env_file.is_file():
+                raise ValueError("Environment file does not exist")
+            load_dotenv(args.env_file, override=False, interpolate=False)
         return args.func(args)
     except KeyboardInterrupt:
         PhaseLogger(stream=sys.stderr).error("STATUS", "cli.interrupted", "Execution interrupted", code=130)

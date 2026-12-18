@@ -114,7 +114,10 @@ class AdaptiveWorkflow:
                 raise ValueError(f"Unknown surface reference in configurations.{config_id}: {surface_id}")
             surface = parse_surface(dict(definition.surfaces[surface_id]))
             package.resolve_surface(surface)
-            params = resolve_plan_params({**definition.execution_options, **dict(model.get("modelParams") or {})})
+            params = {**definition.execution_options, **dict(model.get("modelParams") or {})}
+            if config["strategy"] != "remote_mcp":
+                params.pop("mcp_server", None)
+            params = resolve_plan_params(params)
             candidate_specs.append(CandidateSpec(
                 candidate_id=candidate_id, model_id=model_id, provider=model["provider"],
                 model_name=model["name"], model_params=params, configuration_id=config_id,

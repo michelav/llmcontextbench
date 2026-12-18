@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ctxbench.util.env import resolve_env_placeholders
+
 import asyncio
 import re
 from time import perf_counter
@@ -98,7 +100,7 @@ class GeminiModel(ModelAdapter):
             from google import genai
         except ImportError as exc:  # pragma: no cover
             raise RuntimeError("Gemini SDK is not installed.") from exc
-        return genai.Client(api_key=self.params.get("api_key"))
+        return genai.Client(api_key=resolve_env_placeholders(self.params.get("api_key")))
 
     def _build_generation_config(
         self,

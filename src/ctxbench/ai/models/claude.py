@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ctxbench.util.env import resolve_env_placeholders
+
 import json
 from time import perf_counter
 from typing import Any
@@ -47,7 +49,7 @@ class ClaudeModel(ModelAdapter):
             from anthropic import Anthropic
         except ImportError as exc:  # pragma: no cover
             raise RuntimeError("Anthropic SDK is not installed.") from exc
-        return Anthropic(api_key=self.params.get("api_key"))
+        return Anthropic(api_key=resolve_env_placeholders(self.params.get("api_key")))
 
     def _build_payload(self, model_input: ModelInput, request: AIRequest) -> dict[str, Any]:
         params = self._merged_params(request)

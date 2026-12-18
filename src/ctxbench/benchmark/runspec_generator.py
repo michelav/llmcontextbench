@@ -11,13 +11,16 @@ from ctxbench.dataset.package import DatasetPackage
 from ctxbench.util.artifacts import canonical_trial_identity
 from ctxbench.util.env import resolve_plan_params
 
-def resolve_params(experiment: Experiment, model_name: str, model_id: str | None = None) -> dict[str, Any]:
+def resolve_params(experiment: Experiment, model_name: str, model_id: str | None = None, strategy: str | None = None) -> dict[str, Any]:
     common = dict(experiment.params.common)
     if model_id and experiment.models and model_id in experiment.models:
         model_specific = dict(experiment.models[model_id].params)
     else:
         model_specific = experiment.params.models.get(model_name, {})
-    params = resolve_plan_params({**common, **model_specific, "model_name": model_name})
+    params = {**experiment.executionOptions, **common, **model_specific, "model_name": model_name}
+    if strategy is not None and strategy != "remote_mcp":
+        params.pop("mcp_server", None)
+    params = resolve_plan_params(params)
     return params
 
 
@@ -87,7 +90,7 @@ def generate_runspecs(
                     resolved_surface = resolved_surfaces[surface_id]
                     strategy_name = configuration.strategy
                     representation = configuration.representation
-                    params = {**experiment.executionOptions, **resolve_params(experiment, model_name, model_id=model_id)}
+                    params = resolve_params(experiment, model_name, model_id=model_id, strategy=strategy_name)
                     for repeat_index in range(1, experiment.execution.repeats + 1):
                         canonical_id = canonical_trial_identity(
                             experiment.id,

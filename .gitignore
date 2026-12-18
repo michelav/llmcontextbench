@@ -27,3 +27,6 @@ temp/
 datasets/*.tar.gz
 datasets/repoqa-example/
 datasets/cloud-opsbench/
+
+.env.*
+!.env.example
